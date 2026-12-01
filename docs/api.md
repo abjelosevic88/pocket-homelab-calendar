@@ -250,6 +250,11 @@ access token, refreshed automatically.
 or the file names (X-WR-CALNAME; one of yours with that name is used, else made with the file's colour and X-WR-TIMEZONE),
 else "Moved in". Only adds: events whose UID is already in one of your calendars are skipped →
 `{imported, skipped, failed, created, calendars}`. `GET /pocket/portable` says what Pocket Move may copy out and bring in.
+`GET /pocket/changes?since=<cursor>` (or `?full=1`) is only what changed in export.ics since a cursor, deletions included
+(docs/changes.md in pocket-homelab-core; Pocket Insights reads it nightly): one kind, `event`, id = the event's id (one
+.ics resource), record `{ics}` = its VEVENTs (the master, then its overrides) exactly as export.ics writes them,
+X-WR-CALNAME included; `meta: {prodid}`. An event moved out of your own calendars, or whose calendar was deleted or
+given away, is a deletion; a renamed calendar lists its events.
 
 Users (`GET/POST /users`, `PUT/DELETE /users/{id}`, admin) and tokens (`GET/POST /tokens`, `DELETE /tokens/{id}`)
 work like the other Pocket apps. Auth: `GET /auth/status`, `POST /auth/login`, `POST /auth/setup`,
@@ -272,7 +277,7 @@ Offers to other Pocket apps:
 * `calendar:read` — `GET /calendars`, `/events`, `/events/{id}`, `/events/{id}/ics`, `/invitations`, `/search`, `/changes`
 * `calendar:write` — `POST /events`, `/events/quick`, `PUT`/`DELETE /events/{id}` — an app may change or delete
   only events it created (`source` = its slug).
-* `move:export` — `GET /pocket/portable`, `/export.ics`; `move:import` — `GET /pocket/portable`, `POST /import`
+* `move:export` — `GET /pocket/portable`, `/export.ics`, `/pocket/changes`; `move:import` — `GET /pocket/portable`, `POST /import`
   (Pocket Move, for the person the link acts for).
 * `pocket:search`, `pocket:day`, `pocket:widget`, `pocket:capture` — one route each, below.
 

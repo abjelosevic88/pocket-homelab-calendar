@@ -301,20 +301,28 @@ func (s *Server) handleExportAll(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		// each event says its calendar (X-WR-CALNAME, as /api/v1/import reads
-		// it), so the calendars come back as they were
-		seen := map[*ical.Component]bool{}
-		for _, ch := range out.Children {
-			seen[ch] = true
-		}
-		s.appendObjects(out, rows, false)
-		for _, ch := range out.Children {
-			if !seen[ch] && ch.Name == "VEVENT" {
-				ch.SetText("X-WR-CALNAME", c.Name)
-			}
-		}
+		s.exportCalendar(out, c, rows)
 	}
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="pocket-calendar.ics"`)
 	_, _ = w.Write([]byte(out.String()))
 }
+
+// exportCalendar adds one calendar's events to out as export.ics writes
+// them, and returns the VEVENTs each events row gave (the master, then its
+// overrides), by row id. Each event says its calendar (X-WR-CALNAME, as
+// /api/v1/import reads it), so the calendars come back as they were. The
+// change feed (changes.go) builds its records here too, so the two cannot
+// drift.
+func (s *Server) exportCalendar(out *ical.Component, c *store.Calendar, rows []*store.EventRow) map[int64][]*ical.Component {
+	byRow := s.appendObjects(out, rows, false)
+	for _, evs := range byRow {
+		for _, ev := range evs {
+			ev.SetText("X-WR-CALNAME", c.Name)
+		}
+	}
+	return byRow
+}
+
+// exportProdID is the PRODID line export.ics writes.
+func exportProdID() string { return ical.NewCalendar().Value("PRODID") }

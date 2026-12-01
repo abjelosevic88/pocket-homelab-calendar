@@ -78,6 +78,10 @@ func (s *Server) isOwner(ctx context.Context, uid int64) bool {
 
 // Bootstrap seeds the first admin (if configured), demo data and starts the workers.
 func (s *Server) Bootstrap(ctx context.Context) error {
+	// the change feed's journal and triggers, after the migrations (store.Open)
+	if err := changeFeed.Install(ctx, s.store.DB); err != nil {
+		return err
+	}
 	if err := s.core.Start(ctx); err != nil {
 		return err
 	}
@@ -254,6 +258,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/export.ics", s.handleExportAll)
 			r.Post("/import", s.handleImportAny)
 			r.Get(strings.TrimPrefix(core.PortablePath, "/api/v1"), portable.Handler())
+			r.Get(strings.TrimPrefix(core.ChangesPath, "/api/v1"), changeFeed.Handler(s.store.DB, s.changeReader()))
 
 			r.Get("/pocket/search", core.SearchHandler(s.pocketSearch))
 			r.Get("/pocket/day/{date}", core.DayHandler(s.pocketDay))

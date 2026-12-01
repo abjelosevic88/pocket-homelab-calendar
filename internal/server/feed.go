@@ -35,8 +35,12 @@ func (s *Server) feedICS(ctx context.Context, c *store.Calendar, rows []*store.E
 	return out.String()
 }
 
-func (s *Server) appendObjects(out *ical.Component, rows []*store.EventRow, mask bool) {
+// appendObjects merges the rows' calendar objects into out: each time zone
+// once, at the top, and the VEVENTs in order (mask turns private events into
+// "Busy"). It returns the VEVENTs each row gave, by row id.
+func (s *Server) appendObjects(out *ical.Component, rows []*store.EventRow, mask bool) map[int64][]*ical.Component {
 	tz := map[string]bool{}
+	byRow := map[int64][]*ical.Component{}
 	for _, row := range rows {
 		parsed, err := ical.Parse(row.ICS)
 		if err != nil {
@@ -64,9 +68,11 @@ func (s *Server) appendObjects(out *ical.Component, rows []*store.EventRow, mask
 					ch = busy
 				}
 				out.Children = append(out.Children, ch)
+				byRow[row.ID] = append(byRow[row.ID], ch)
 			}
 		}
 	}
+	return byRow
 }
 
 func (s *Server) handleCalendarFeed(w http.ResponseWriter, r *http.Request) {

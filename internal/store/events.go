@@ -79,6 +79,16 @@ func (s *Store) ListEvents(ctx context.Context, calID int64) ([]*EventRow, error
 	return scanEvents(s.DB.QueryContext(ctx, `SELECT `+eventCols+` FROM events e WHERE e.calendar_id = ? ORDER BY e.id`, calID))
 }
 
+// EventsByIDs returns the events among ids that exist (no access check),
+// in id order.
+func (s *Store) EventsByIDs(ctx context.Context, ids []int64) ([]*EventRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	ph, args := inList(ids)
+	return scanEvents(s.DB.QueryContext(ctx, `SELECT `+eventCols+` FROM events e WHERE e.id IN (`+ph+`) ORDER BY e.id`, args...))
+}
+
 // EventsInRange returns the events of the calendars with an occurrence
 // possibly inside [from, to).
 func (s *Store) EventsInRange(ctx context.Context, calIDs []int64, from, to time.Time) ([]*EventRow, error) {
