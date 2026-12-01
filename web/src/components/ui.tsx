@@ -223,7 +223,7 @@ export function Confirm({ title, message, onConfirm, onCancel, danger = true, co
 export type Anchor = { x: number; y: number; w: number; h: number }
 export const rectOf = (el: Element): Anchor => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
 
-export function Popover({ anchor, onClose, children, prefer = 'side', width = 360, className = '', sheetOnMobile = true, label }: { anchor: Anchor; onClose: () => void; children: React.ReactNode; prefer?: 'side' | 'below'; width?: number; className?: string; sheetOnMobile?: boolean; label?: string }) {
+export function Popover({ anchor, onClose, children, prefer = 'side', width = 360, className = '', sheetOnMobile = true, label, overModal = false }: { anchor: Anchor; onClose: () => void; children: React.ReactNode; prefer?: 'side' | 'below'; width?: number; className?: string; sheetOnMobile?: boolean; label?: string; overModal?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const mobile = useIsMobile()
   const sheet = mobile && sheetOnMobile
@@ -252,7 +252,7 @@ export function Popover({ anchor, onClose, children, prefer = 'side', width = 36
   }, [anchor.x, anchor.y, anchor.w, anchor.h, prefer, sheet, children])
   if (sheet) {
     return createPortal(
-      <div className="sheet-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !fresh()) onClose() }}>
+      <div className={`sheet-backdrop ${overModal ? 'over-modal' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !fresh()) onClose() }}>
         <div ref={ref} className={`sheet ${className}`} role="dialog" aria-label={label}>
           <div className="sheet-grip" />
           {children}
@@ -260,7 +260,7 @@ export function Popover({ anchor, onClose, children, prefer = 'side', width = 36
       </div>, document.body)
   }
   return createPortal(
-    <div ref={ref} className={`popover ${className}`} role="dialog" aria-label={label} style={{ width, left: pos?.left ?? 0, top: pos?.top ?? 0, opacity: pos ? undefined : 0 }}>
+    <div ref={ref} className={`popover ${overModal ? 'over-modal' : ''} ${className}`} role="dialog" aria-label={label} style={{ width, left: pos?.left ?? 0, top: pos?.top ?? 0, opacity: pos ? undefined : 0 }}>
       {children}
     </div>, document.body)
 }

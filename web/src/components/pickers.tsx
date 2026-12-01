@@ -24,7 +24,7 @@ export function DatePicker({ value, onChange, label, min, className = '' }: { va
         <span className="tnum">{text}</span>
       </button>
       {anchor && (
-        <Popover anchor={anchor} prefer="below" width={268} onClose={() => setAnchor(null)} className="date-pop" label="Choose a date">
+        <Popover anchor={anchor} prefer="below" width={268} onClose={() => setAnchor(null)} className="date-pop" label="Choose a date" overModal>
           <MiniMonth month={month} onMonth={setMonth} selected={w} today={todayWall(tz)} weekStart={settings?.week_start ?? 1}
             onPick={x => { if (min && dayKey(x) < min) return; onChange(dayKey(x)); setAnchor(null) }} />
           <div className="date-pop-foot">
@@ -57,7 +57,10 @@ const base = Date.UTC(2000, 0, 1)
 /** A time field you can type into, with a 15-minute list (and durations for an end time). */
 export function TimePicker({ value, onChange, from, label, className = '' }: { value: number; onChange: (min: number) => void; from?: number; label?: string; className?: string }) {
   const { h12 } = useApp()
-  const [text, setText] = useState<string | null>(null)
+  const [text, setTextState] = useState<string | null>(null)
+  // read by commit() on blur: blur can fire inside a pick, before the new text has rendered
+  const textRef = useRef<string | null>(null)
+  const setText = (t: string | null) => { textRef.current = t; setTextState(t) }
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const ref = useRef<HTMLInputElement>(null)
   const shown = fmtTime(base + value * MIN, h12)
@@ -74,19 +77,21 @@ export function TimePicker({ value, onChange, from, label, className = '' }: { v
     return out
   }, [from, h12])
   const commit = () => {
-    if (text === null) return
-    const v = parseTimeInput(text)
-    if (v !== null) onChange(v)
+    const t = textRef.current
+    if (t === null) return
     setText(null)
+    if (t.trim() === shown) return // untouched: keep the value (an end time on a later day stays there)
+    const v = parseTimeInput(t)
+    if (v !== null) onChange(v)
   }
   return (
     <>
-      <input ref={ref} className={`time-input tnum ${className}`} aria-label={label} value={text ?? shown}
+      <input ref={ref} className={`time-input tnum ${className}`} aria-label={label} value={text ?? shown} data-keep-open
         onFocus={e => { setText(shown); setAnchor(rectOf(e.currentTarget)); requestAnimationFrame(() => e.target.select()) }}
         onChange={e => setText(e.target.value)}
         onBlur={() => { commit(); setTimeout(() => setAnchor(null), 120) }}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); setAnchor(null); ref.current?.blur() } if (e.key === 'Escape') { setText(null); setAnchor(null) } }} />
-      {anchor && <OptionList anchor={anchor} options={options} value={options.reduce((best, o) => Math.abs(o.value - value) < Math.abs(best - value) ? o.value : best, options[0]?.value ?? 0)} search={false} width={from !== undefined ? 170 : 120}
+      {anchor && <OptionList anchor={anchor} options={options} value={options.reduce((best, o) => Math.abs(o.value - value) < Math.abs(best - value) ? o.value : best, options[0]?.value ?? 0)} search={false} noFocus width={from !== undefined ? 170 : 120}
         onPick={v => { onChange(v); setText(null); setAnchor(null); ref.current?.blur() }} onClose={() => setAnchor(null)} />}
     </>
   )

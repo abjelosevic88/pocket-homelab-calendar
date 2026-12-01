@@ -58,7 +58,7 @@ export function Select<T extends string | number>({ value, options, onChange, pl
 /** keepFocus: the list belongs to a text field that keeps the focus while
  *  the person types (and the options change under it); arrows and Enter are
  *  read from the whole page while the list is open. */
-export function OptionList<T extends string | number>({ anchor, options, value, search, width, onPick, onClose, emptyText = 'Nothing matches', footer, keepFocus }: { anchor: Anchor; options: Option<T>[]; value?: T; search: boolean; width: number; onPick: (v: T) => void; onClose: () => void; emptyText?: string; footer?: React.ReactNode; keepFocus?: boolean }) {
+export function OptionList<T extends string | number>({ anchor, options, value, search, width, onPick, onClose, emptyText = 'Nothing matches', footer, keepFocus, noFocus }: { anchor: Anchor; options: Option<T>[]; value?: T; search: boolean; width: number; onPick: (v: T) => void; onClose: () => void; emptyText?: string; footer?: React.ReactNode; keepFocus?: boolean; noFocus?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [q, setQ] = useState('')
@@ -88,7 +88,8 @@ export function OptionList<T extends string | number>({ anchor, options, value, 
     const el = list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)
     el?.scrollIntoView({ block: 'nearest' })
   }, [hi, pos])
-  useEffect(() => { if (!search && !keepFocus) ref.current?.focus() }, [search, keepFocus])
+  // noFocus: the field that opened the list keeps focus and its own keys (a time you can type into)
+  useEffect(() => { if (!search && !keepFocus && !noFocus) ref.current?.focus() }, [search, keepFocus, noFocus])
   const key = (e: React.KeyboardEvent | KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(shown.length - 1, h + 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)) }

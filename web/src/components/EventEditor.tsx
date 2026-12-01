@@ -90,7 +90,7 @@ export function EventEditor({ draft, onClose, onSave }: { draft: EditorDraft; on
   // derived
   const startW = parseWall(f.startDate) + (f.allDay ? 0 : f.startMin * MIN)
   const endW = f.allDay ? addDays(parseWall(f.endDate), 1) : parseWall(f.endDate) + f.endMin * MIN
-  const invalid = !f.allDay ? endW <= startW : parseWall(f.endDate) < parseWall(f.startDate)
+  const invalid = !f.allDay ? endW < startW : parseWall(f.endDate) < parseWall(f.startDate)
   const multiDay = f.startDate !== f.endDate
   const cal = calendars.find(c => c.id === f.calendarId)
 
@@ -98,14 +98,17 @@ export function EventEditor({ draft, onClose, onSave }: { draft: EditorDraft; on
   const moveStart = (date: string, min: number) => {
     const dur = endW - startW
     const ns = parseWall(date) + (f.allDay ? 0 : min * MIN)
-    const ne = ns + (dur > 0 ? dur : (f.allDay ? DAY : (settings?.default_duration_min || 60) * MIN))
+    const ne = ns + (dur >= 0 ? dur : (f.allDay ? DAY : (settings?.default_duration_min || 60) * MIN))
     if (f.allDay) set({ startDate: date, endDate: dayKey(addDays(ne, -1)) })
     else set({ startDate: date, startMin: min, endDate: dayKey(ne), endMin: mins(ne) })
   }
   const setEndTime = (m: number) => {
-    // the end list starts at the start time; values ≥ 1440 roll to the next day
+    // the end list starts at the start time; values ≥ 1440 roll to the next day.
+    // Within a day of the start: a time before the start means overnight, the same time as the start is a moment (same day).
+    // A longer event keeps its end date and only takes the new time.
+    const days = Math.round((parseWall(f.endDate) - parseWall(f.startDate)) / DAY)
     if (m >= 1440) set({ endDate: dayKey(addDays(parseWall(f.startDate), Math.floor(m / 1440))), endMin: m % 1440 })
-    else if (f.endDate === f.startDate && m <= f.startMin) set({ endDate: dayKey(addDays(parseWall(f.startDate), 1)), endMin: m })
+    else if (days <= 1) set({ endDate: m < f.startMin ? dayKey(addDays(parseWall(f.startDate), 1)) : f.startDate, endMin: m })
     else set({ endMin: m })
   }
   useEffect(() => {
