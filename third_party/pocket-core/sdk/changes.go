@@ -207,6 +207,39 @@ func (f *ChangeFeed) Install(ctx context.Context, db *sql.DB) error {
 			}
 		}
 	}
+	// the journal is also pruned when it is read; at every start too, so it
+	// stays small when nobody reads it
+	_ = f.Prune(ctx, db, time.Now())
+	return nil
+}
+
+// DropChangeTriggers removes the feed's triggers (the journal stays). Call
+// it before the app's migrations run: a migration that rebuilds a table
+// (CREATE new, DROP old, RENAME) fails while another table's trigger names
+// the old one ("error in trigger …: no such table"). Install puts the
+// triggers back after the migrations; changes made by the migrations
+// themselves are not journalled (a reader's next full listing covers them).
+func DropChangeTriggers(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}) error {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'pocket\_changes\_%' ESCAPE '\'`)
+	if err != nil {
+		return fmt.Errorf("changes: %w", err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if rows.Scan(&n) == nil {
+			names = append(names, n)
+		}
+	}
+	rows.Close()
+	for _, n := range names {
+		if _, err := db.ExecContext(ctx, `DROP TRIGGER IF EXISTS "`+strings.ReplaceAll(n, `"`, `""`)+`"`); err != nil {
+			return fmt.Errorf("changes: %w", err)
+		}
+	}
 	return nil
 }
 

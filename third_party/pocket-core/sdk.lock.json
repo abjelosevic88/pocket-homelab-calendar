@@ -5,7 +5,7 @@
     "sdk/actions.go": "6866205ce3b51757f12096421114711396bfa7c2aadb8ee9490626845c64bf0c",
     "sdk/ask.go": "d0c40c0a92641bbb64876b704e1b80e147105082d31cd24c7ce70ee207a803cf",
     "sdk/capabilities.go": "a6861fd9f97db21d2e937ca637de2486652cdd4ee81b2811c6739d09a03a685f",
-    "sdk/changes.go": "9d09519fc14edb92fdc5c40872c21878dd3c2691023f013b2532ad402b88b2a6",
+    "sdk/changes.go": "4613d32aefc8a815d3edeedebaef53cfd2a09f2beca0aef7fe3efb2d69be0e11",
     "sdk/files.go": "214a9ee704e9f8423b62dcbfff6c3d723ed6b3753ea42aef8309bc0a0fa7a9a4",
     "sdk/inference.go": "514e29fe5a19eb593b6be1f67d1584a5f964e1dac4abbb670d0094ae013a3eed",
     "sdk/middleware.go": "8a93bbf4dac90a5a04bc128d3fd0fbfe3cef035889a5ee36c4181166c3780f68",
