@@ -1,6 +1,6 @@
 # CalDAV
 
-Pocket Calendar is a CalDAV server: phones, Macs and desktop apps read and write your calendars directly, and every change goes through the same path as the web app (search index, invitations, reminders, activity log, Pocket Core events, push to a mirrored iCloud/Google/Nextcloud calendar).
+Pocket Calendar is a CalDAV server: phones, Macs and desktop apps read and write your calendars directly, and every change goes through the same path as the web app (search index, invitations, reminders, activity log, Pocket Core events, push to a mirrored iCloud/Google/Microsoft/Nextcloud calendar).
 
 ## Connecting an app
 

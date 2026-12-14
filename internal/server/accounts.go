@@ -15,9 +15,11 @@ import (
 	"github.com/abjelosevic88/pocket-homelab-calendar/internal/store"
 )
 
-// External calendar accounts (CalDAV, Google, ICS, Nextcloud through Core):
-// the API. The sync engine is in accounts_sync.go, subscriptions in
-// accounts_ics.go, Google in accounts_google.go, secrets in accounts_secret.go.
+// External calendar accounts (CalDAV, Google, Microsoft 365 / Outlook.com,
+// ICS, Nextcloud through Core): the API. The sync engine is in
+// accounts_sync.go, subscriptions in accounts_ics.go, Google in
+// accounts_google.go, Microsoft in accounts_microsoft.go and msgraph.go,
+// secrets in accounts_secret.go.
 // Accounts are strictly per person: other people's ids answer 404.
 
 func (s *Server) accountRoutes(r chi.Router) {
@@ -25,19 +27,25 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/accounts", s.handleCreateAccount)
 	r.Post("/accounts/test", s.handleTestAccount)
 	r.Get("/accounts/google/start", s.handleGoogleStart)
+	r.Get("/accounts/microsoft/start", s.handleMSStart)
 	r.Get("/accounts/{id}", s.handleGetAccount)
 	r.Put("/accounts/{id}", s.handleUpdateAccount)
 	r.Delete("/accounts/{id}", s.handleDeleteAccount)
 	r.Post("/accounts/{id}/sync", s.handleSyncAccount)
 }
 
-// publicAccountRoutes are reached without the auth middleware: Google's
-// redirect back (the person is read from the session cookie there).
+// publicAccountRoutes are reached without the auth middleware: Google's and
+// Microsoft's redirect back (the person is read from the session cookie there).
 func (s *Server) publicAccountRoutes(r chi.Router) {
 	r.Get("/accounts/google/callback", s.handleGoogleCallback)
+	r.Get("/accounts/microsoft/callback", s.handleMSCallback)
 }
 
-var accountKinds = map[string]bool{"caldav": true, "nextcloud": true, "google": true, "ics": true}
+var accountKinds = map[string]bool{"caldav": true, "nextcloud": true, "google": true, "microsoft": true, "ics": true}
+
+// signInKind reports an account connected through the provider's own
+// sign-in (OAuth): no address, user name or password of its own.
+func signInKind(kind string) bool { return kind == "google" || kind == "microsoft" }
 
 type accountIn struct {
 	Kind             *string `json:"kind"`
@@ -134,7 +142,7 @@ func (s *Server) applyAccountIn(a *store.Account, in *accountIn) (bool, error) {
 	if in.Name != nil {
 		a.Name = strings.TrimSpace(*in.Name)
 	}
-	if in.URL != nil && a.Kind != "google" {
+	if in.URL != nil && !signInKind(a.Kind) {
 		u, err := normalizeAccountURL(*in.URL)
 		if err != nil {
 			return false, err
@@ -143,12 +151,12 @@ func (s *Server) applyAccountIn(a *store.Account, in *accountIn) (bool, error) {
 			a.URL, conn = u, true
 		}
 	}
-	if in.Username != nil && a.Kind != "google" {
+	if in.Username != nil && !signInKind(a.Kind) {
 		if u := strings.TrimSpace(*in.Username); u != a.Username {
 			a.Username, conn = u, true
 		}
 	}
-	if in.Password != nil && *in.Password != "" && a.Kind != "google" {
+	if in.Password != nil && *in.Password != "" && !signInKind(a.Kind) {
 		sealed, err := s.seal(*in.Password)
 		if err != nil {
 			return false, err
@@ -290,10 +298,13 @@ func (s *Server) newAccountFromBody(r *http.Request) (*store.Account, *accountIn
 		kind = strings.ToLower(strings.TrimSpace(*in.Kind))
 	}
 	if !accountKinds[kind] {
-		return nil, nil, badRequest("kind is caldav, nextcloud, google or ics")
+		return nil, nil, badRequest("kind is caldav, nextcloud, google, microsoft or ics")
 	}
 	if kind == "google" {
 		return nil, nil, badRequest("Google accounts are connected through Google's sign-in: open /api/v1/accounts/google/start")
+	}
+	if kind == "microsoft" {
+		return nil, nil, badRequest("Microsoft accounts are connected through Microsoft's sign-in: open /api/v1/accounts/microsoft/start?type=work (Office 365) or ?type=personal (Outlook.com)")
 	}
 	a := &store.Account{UserID: me(r), Kind: kind, Via: "direct", Enabled: true, SyncMinutes: defaultSyncMinutes(kind)}
 	if _, err := s.applyAccountIn(a, &in); err != nil {

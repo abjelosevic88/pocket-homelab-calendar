@@ -5,7 +5,7 @@ Everything is an environment variable. Nothing is required: `docker run` with on
 | Variable | Default | What it does |
 |---|---|---|
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | Where to listen |
-| `BASE_URL` | | The public address (`https://calendar.example.com`). Needed for links in reminders, the CalDAV and feed addresses shown in Settings, OIDC and Google callbacks |
+| `BASE_URL` | | The public address (`https://calendar.example.com`). Needed for links in reminders, the CalDAV and feed addresses shown in Settings, OIDC, Google and Microsoft callbacks |
 | `DATA_DIR` | `./data` | Database, `secret.key`, backups |
 | `DB_PATH` | `$DATA_DIR/pocket-calendar.db` | |
 | `TZ` | `UTC` | The box's time zone; each person may pick their own in Settings |
@@ -22,6 +22,7 @@ Everything is an environment variable. Nothing is required: `docker run` with on
 | `NOTIFY_URL`, `NOTIFY_KIND` | | The owner's default route for reminders, invitations and the morning agenda: an Apprise route (`http://apprise:8000/notify/calendar`), an ntfy topic URL or a webhook; `apprise` / `ntfy` / `webhook`. Everyone else sets their own in Settings |
 | `HOLIDAY_COUNTRY` | | ISO country code (`BA`, `DE`, `US`…) for the public holidays shown by default (from date.nager.at); each person can choose another |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google Calendar accounts. Create an OAuth client of type *Web application* in the Google Cloud console, enable the *Google Calendar API* and the *CalDAV API*, and add `BASE_URL/api/v1/accounts/google/callback` as redirect URI |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | | Office 365 (work or school) and Outlook.com accounts through Microsoft Graph. Register an app in the Microsoft Entra admin center for *Accounts in any organizational directory and personal Microsoft accounts* with the Web redirect URI `BASE_URL/api/v1/accounts/microsoft/callback`, a client secret, and the delegated Graph permissions `Calendars.ReadWrite` and `User.Read` (see [api.md](api.md#accounts-other-calendars)) |
 | `DEMO_DATA` | `false` | Seed a made-up week into an empty box |
 
 ## Commands

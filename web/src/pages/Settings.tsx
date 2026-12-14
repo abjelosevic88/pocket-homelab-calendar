@@ -22,7 +22,7 @@ const TABS: { id: TabId; label: string; icon: string; sub: string; admin?: boole
   { id: 'calendars', label: 'Calendars', icon: 'calendar', sub: 'Your calendars, the ones shared with you, and recently deleted events.' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', sub: 'Where reminders, invitations and the morning agenda are sent.' },
   { id: 'apps', label: 'From your apps', icon: 'layers', sub: 'Tasks, trips, bills and more from your other Pocket apps, on the same grid.' },
-  { id: 'accounts', label: 'Accounts', icon: 'globe', sub: 'Bring in calendars from iCloud, Google, Nextcloud and other CalDAV servers.' },
+  { id: 'accounts', label: 'Accounts', icon: 'globe', sub: 'Bring in calendars from iCloud, Google, Office 365, Outlook.com, Nextcloud and other CalDAV servers.' },
   { id: 'sync', label: 'Sync & feeds', icon: 'smartphone', sub: 'Use this calendar on your phone, laptop or anywhere that reads calendar feeds.' },
   { id: 'profile', label: 'Profile', icon: 'user', sub: 'Your name, email, CalDAV user name and password.' },
   { id: 'people', label: 'People', icon: 'users', sub: 'Everyone who has an account on this box.', admin: true },

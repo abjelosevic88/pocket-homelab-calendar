@@ -173,7 +173,7 @@ an error.
 ## Accounts (other calendars)
 
 Every other calendar account a person has, mirrored here: each remote calendar becomes a calendar of kind
-`caldav`, `nextcloud`, `google` or `ics` (with `account_id` set) that works like any other — shown on the grid,
+`caldav`, `nextcloud`, `google`, `microsoft` or `ics` (with `account_id` set) that works like any other — shown on the grid,
 shareable, in the CalDAV server and the feeds. Accounts are strictly per person; other people's ids answer 404.
 
 | kind | address | sign-in |
@@ -181,6 +181,7 @@ shareable, in the CalDAV server and the feeds. Accounts are strictly per person;
 | `caldav` | Any CalDAV server: `https://caldav.icloud.com`, `https://caldav.fastmail.com`, `https://dav.mailbox.org`, `https://calendar.zoho.com`, Radicale, Baïkal, Synology, a Nextcloud's `…/remote.php/dav` | user name + password (iCloud and Fastmail: an app-specific password) |
 | `nextcloud` | The Nextcloud address (`https://cloud.example.com`; `/remote.php/dav` is added) | `via: direct` with user name + app password, or `via: core` — the login Pocket Core holds for the person (service `nextcloud`), no address or password here |
 | `google` | — | Google's sign-in (`GET /accounts/google/start`) |
+| `microsoft` | — | Microsoft's sign-in (`GET /accounts/microsoft/start`): Office 365 / Microsoft 365 work or school accounts (`via: work`) and Outlook.com, Hotmail and Live accounts (`via: personal`), through Microsoft Graph |
 | `ics` | Any `.ics` / `webcal://` address: Outlook/Office 365 published calendars, Google's "secret address in iCal format", fixtures, school terms | none (the address is the secret) — read-only |
 
 Discovery follows RFC 6764 (the address, `/.well-known/caldav`, the server root → current-user-principal →
@@ -198,15 +199,15 @@ wins; an event deleted over there that was changed here meanwhile is kept and se
 fetched with `If-None-Match`/`If-Modified-Since`, compared per UID (ignoring `DTSTAMP`), and events that left the
 feed are removed.
 
-Passwords and Google tokens are sealed (AES-256-GCM) with `DATA_DIR/secret.key` (made on first start, mode
+Passwords and Google and Microsoft tokens are sealed (AES-256-GCM) with `DATA_DIR/secret.key` (made on first start, mode
 0600) and never returned. Back the key up with the database; without it, passwords must be entered again.
 
 Account:
 
 ```jsonc
 {
-  "id": 4, "kind": "caldav|google|ics|nextcloud", "name": "iCloud", "url": "https://caldav.icloud.com",
-  "username": "me@icloud.com", "via": "direct|core", "sync_minutes": 15, "enabled": true,
+  "id": 4, "kind": "caldav|google|microsoft|ics|nextcloud", "name": "iCloud", "url": "https://caldav.icloud.com",
+  "username": "me@icloud.com", "via": "direct|core|work|personal", "sync_minutes": 15, "enabled": true,
   "last_sync_at": "2026-10-21T08:15:00Z", "last_error": "",   // "" = the last sync went through
   "has_secret": true, "syncing": false,
   "calendars": 3, "calendar_list": [{"id": 12, "name": "Home", "color": "#34aadc", "read_only": false}],
@@ -218,12 +219,14 @@ Account:
 |---|---|
 | `GET /accounts` | The person's accounts. |
 | `GET /accounts/{id}` | One account. |
-| `POST /accounts` `{kind, name?, url, username?, password?, via?: direct\|core, sync_minutes?, enabled?}` | Connects first (a wrong password or address answers 400 with the reason and nothing is saved), mirrors the calendars at once (an `ics` feed with its events) and syncs the events in the background → the account (201). `name` defaults to the provider (iCloud, Fastmail, Nextcloud…) or the feed's `X-WR-CALNAME`. The same account twice → 409. `kind: google` → 400 (use the Google route). |
+| `POST /accounts` `{kind, name?, url, username?, password?, via?: direct\|core, sync_minutes?, enabled?}` | Connects first (a wrong password or address answers 400 with the reason and nothing is saved), mirrors the calendars at once (an `ics` feed with its events) and syncs the events in the background → the account (201). `name` defaults to the provider (iCloud, Fastmail, Nextcloud…) or the feed's `X-WR-CALNAME`. The same account twice → 409. `kind: google` / `microsoft` → 400 (use the sign-in routes). |
 | `POST /accounts/test` (same body) | Connects without saving → `{ok: true, name, calendars: [{name, color, href, read_only}]}` or `{ok: false, error, calendars: []}`. |
 | `PUT /accounts/{id}` `{name?, url?, username?, password?, via?, sync_minutes?, enabled?, restore_calendars?}` | A changed address, user name, password or `via` is tried before it is stored (400 when it fails). An empty `password` keeps the stored one. `restore_calendars: true` mirrors calendars deleted here again. The kind cannot change. |
 | `DELETE /accounts/{id}` | Removes the account and its calendars here (nothing is deleted at the provider) → 204. |
 | `POST /accounts/{id}/sync[?wait=1]` | Sync now → the account (`syncing: true`); with `wait=1` the sync runs before the answer. |
 | `GET /accounts/google/start[?account=<id>][&json=1]` | Browser redirect to Google's consent page (calendar scope, offline access); `account` reconnects an existing Google account, `json=1` answers `{url}` instead. Without `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` → 400 with how to create the OAuth client. |
+| `GET /accounts/microsoft/start[?type=work\|personal][&account=<id>][&json=1]` | Browser redirect to Microsoft's sign-in: `type=work` (default) uses the `organizations` tenant (Office 365), `personal` the `consumers` tenant (Outlook.com). Scopes `Calendars.ReadWrite User.Read offline_access openid email profile`. `account` signs an existing account in again (with its address as login hint). Without `MICROSOFT_CLIENT_ID`/`MICROSOFT_CLIENT_SECRET` → 400 with how to register the app. |
+| `GET /accounts/microsoft/callback` | Like the Google callback. An organisation that only lets admins approve apps (`AADSTS90094`/`65001`) answers with an error saying so. |
 | `GET /accounts/google/callback` | Where Google sends the browser back (no API auth; the person comes from the session cookie and must be the one who started). Stores the account (name = the Google email) and goes to `/settings?tab=accounts&connected=<id>`, or `/settings?tab=accounts&error=<message>`. |
 
 Google setup (once per box): in the Google Cloud console create a project, enable the **Google Calendar API**
@@ -234,9 +237,34 @@ listed with the Calendar API (`calendarList`; free/busy-only ones are skipped) a
 Google's CalDAV endpoint (`https://apidata.googleusercontent.com/caldav/v2/<calendarId>/events/`) with the
 access token, refreshed automatically.
 
+Microsoft setup (once per box): in the Microsoft Entra admin center (entra.microsoft.com; a free personal
+Microsoft account can register apps) → App registrations → New registration: supported account types
+**Accounts in any organizational directory and personal Microsoft accounts**, redirect URI of platform **Web**
+`BASE_URL/api/v1/accounts/microsoft/callback`. Then Certificates & secrets → New client secret (it expires; up to
+24 months), and API permissions → Microsoft Graph → Delegated: `Calendars.ReadWrite`, `User.Read`,
+`offline_access`, `openid`, `email`, `profile`. Set `MICROSOFT_CLIENT_ID` (Application (client) ID) and
+`MICROSOFT_CLIENT_SECRET` (the secret's *Value*). A work account whose organisation only allows apps from verified
+publishers needs one of its admins to grant consent once.
+
+How Microsoft calendars sync: Graph has no CalDAV, so `msgraph.go` adapts it to the same sync engine. Calendars
+come from `/me/calendars` (`canEdit: false` → read-only), events from `/me/calendars/{id}/events` (single events
+and series masters, `id` + `changeKey` as the etag; ids are immutable, `Prefer: IdType="ImmutableId"`), changed
+ones are read through `$batch` (20 per request, throttling waited out). A series becomes one iCalendar object:
+the master with its `RRULE` (every Graph pattern maps onto one), `cancelledOccurrences` as `EXDATE` and
+`exceptionOccurrences` as `RECURRENCE-ID` overrides. Zones are Outlook's (`originalStartTimeZone`, Windows names
+mapped to IANA). Bodies are read as text, Teams links land in `X-MICROSOFT-SKYPETEAMSMEETINGURL` (the event's
+video call). Writes go field by field: what Pocket has and what Graph has now are both turned into Graph fields and
+only the ones that differ are `PATCH`ed (so an untouched meeting body stays HTML and attendees get no needless
+updates); a changed or deleted occurrence is found through `/instances` and patched or deleted; new events are
+`POST`ed with the Pocket UID kept in an extended property. Attendees are never written from here. For a meeting
+someone else organised only the personal fields go (reminder, show as, categories); other changes made here are
+replaced by Outlook's at the next sync. A repeat rule Outlook cannot store (hourly, "last day of the month", two
+different weekday positions…) fails the push with a message saying so. Deleting a meeting you organise sends the
+cancellation (as in Outlook).
+
 ## Settings
 
-`GET /settings` → `{settings, effective_tz, box_tz, box_holidays, notify_has_token, notify_box_route, google_configured, core}`.
+`GET /settings` → `{settings, effective_tz, box_tz, box_holidays, notify_has_token, notify_box_route, google_configured, microsoft_configured, core}`.
 `PUT /settings` accepts any of: `title` (admin), `timezone`, `week_start` (0/1/6), `time_format` (24h/12h),
 `default_view` (day/3day/week/month/year/agenda/people), `default_calendar_id`, `default_duration_min`,
 `default_alarms` / `all_day_alarms` (`["-PT10M"]`), `work_start`, `work_end`, `work_days` (`[1,2,3,4,5]`, 0 = Sunday),

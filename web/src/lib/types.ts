@@ -64,6 +64,7 @@ export interface SettingsResponse {
   notify_has_token: boolean
   notify_box_route: boolean
   google_configured: boolean
+  microsoft_configured?: boolean
   core: CoreStatus
 }
 
@@ -91,7 +92,7 @@ export interface Calendar {
   calendar_color: string
   description: string
   timezone: string
-  kind: 'local' | 'caldav' | 'google' | 'ics' | 'nextcloud'
+  kind: 'local' | 'caldav' | 'google' | 'microsoft' | 'ics' | 'nextcloud'
   account_id: number | null
   read_only: boolean
   writable: boolean
@@ -252,11 +253,11 @@ export interface QuickParsed {
 
 export interface Account {
   id: number
-  kind: 'caldav' | 'google' | 'ics' | 'nextcloud'
+  kind: 'caldav' | 'google' | 'microsoft' | 'ics' | 'nextcloud'
   name: string
   url: string
   username: string
-  via: 'direct' | 'core' | ''
+  via: 'direct' | 'core' | 'work' | 'personal' | ''
   sync_minutes: number
   enabled: boolean
   last_sync_at: string

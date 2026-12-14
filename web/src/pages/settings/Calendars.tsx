@@ -11,7 +11,7 @@ import { ago, Section } from './common'
 interface Deleted { id: number; calendar_id: number; uid: string; summary: string; dtstart: string; deleted_at: string }
 
 const ROLE: Record<string, string> = { owner: 'Owner', manage: 'Can manage', write: 'Can edit', read: 'Can view', freebusy: 'Free/busy only' }
-const KIND: Record<string, string> = { caldav: 'CalDAV', google: 'Google', ics: 'Subscription', nextcloud: 'Nextcloud', local: '' }
+const KIND: Record<string, string> = { caldav: 'CalDAV', google: 'Google', microsoft: 'Microsoft 365', ics: 'Subscription', nextcloud: 'Nextcloud', local: '' }
 
 export function CalendarsTab() {
   const { calendars, user, patchCalendar, reloadCalendars, bump, settings, saveSettings } = useApp()

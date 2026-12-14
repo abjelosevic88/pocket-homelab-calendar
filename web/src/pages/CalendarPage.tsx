@@ -381,7 +381,7 @@ export default function CalendarPage() {
     { id: 'settings', label: 'Settings', icon: 'settings', run: () => navigate('/settings') },
     { id: 'apps', label: 'Settings: From your apps', icon: 'layers', keywords: 'overlays tasks travel', run: () => navigate('/settings/apps') },
     { id: 'sync', label: 'Settings: Sync with phone (CalDAV)', icon: 'smartphone', keywords: 'caldav ios android feed', run: () => navigate('/settings/sync') },
-    { id: 'accounts', label: 'Settings: Add an account', icon: 'globe', keywords: 'icloud google nextcloud caldav', run: () => navigate('/settings/accounts') },
+    { id: 'accounts', label: 'Settings: Add an account', icon: 'globe', keywords: 'icloud google nextcloud caldav outlook office 365 microsoft exchange yahoo', run: () => navigate('/settings/accounts') },
     { id: 'theme', label: app.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', icon: app.theme === 'dark' ? 'sun' : 'moon', keywords: 'theme appearance', run: () => app.setThemeMode(app.theme === 'dark' ? 'light' : 'dark') },
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: () => setShortcuts(true) },
   ]

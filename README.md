@@ -1,6 +1,6 @@
 <p align="center"><img src="web/public/favicon.svg" width="72" alt=""></p>
 <h1 align="center">Pocket Calendar</h1>
-<p align="center">A self-hosted calendar for a household: shared calendars, invitations, reminders from the server, a CalDAV server for every phone, your iCloud, Google and Nextcloud calendars in one place, and the tasks, trips and bills from the other Pocket apps on the same grid.<br>One Go binary, one SQLite file, one volume.</p>
+<p align="center">A self-hosted calendar for a household: shared calendars, invitations, reminders from the server, a CalDAV server for every phone, your iCloud, Google, Office 365, Outlook.com and Nextcloud calendars in one place, and the tasks, trips and bills from the other Pocket apps on the same grid.<br>One Go binary, one SQLite file, one volume.</p>
 <p align="center">
   <a href="https://github.com/abjelosevic88/pocket-homelab-calendar/actions"><img src="https://github.com/abjelosevic88/pocket-homelab-calendar/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/abjelosevic88/pocket-homelab-calendar/pkgs/container/pocket-homelab-calendar"><img src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-blue" alt="image"></a>
@@ -13,7 +13,7 @@ Pocket Calendar is built for the people who live together: everyone has their ow
 they want — busy blocks only, read, edit or manage — invites each other to events and answers with
 *Yes / Maybe / No*, and sees who is free before picking a time. Under the hood every event is an iCalendar
 object in a CalDAV collection, so Apple Calendar, Fantastical, BusyCal, Thunderbird and DAVx5 sync it as-is,
-and calendars from iCloud, Google, Nextcloud, Fastmail or any CalDAV server (and any `.ics` feed) are pulled
+and calendars from iCloud, Google, Office 365, Outlook.com, Yahoo, Nextcloud, Fastmail or any CalDAV server (and any `.ics` feed) are pulled
 in and kept in sync both ways.
 
 <p align="center"><img src="docs/screenshots/week.png" width="900" alt="Week view with overlapping events, an all-day trip, holidays and tasks from Pocket Tasks"></p>
@@ -76,7 +76,7 @@ All screenshots use the built-in demo data. [How to refresh them](docs/screensho
 **Every calendar you have**
 - A CalDAV server at `/dav/` (and the Nextcloud-shaped `/remote.php/dav/`) for iPhone, Mac, Android (DAVx5)
   and Thunderbird; shared calendars show up there too. [Setup](docs/caldav.md).
-- Accounts: iCloud, Google (OAuth), Nextcloud (with your account from Pocket Core, no password typed in),
+- Accounts: iCloud, Google (OAuth), Office 365 and Outlook.com (Microsoft sign-in, Microsoft Graph, recurring events and Teams links included), Yahoo, Nextcloud (with your account from Pocket Core, no password typed in),
   Fastmail and any CalDAV server, two-way; any `.ics` / `webcal://` subscription, read-only.
 - A secret feed per calendar and one with everything a person sees, for apps that only subscribe.
 

@@ -60,6 +60,14 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 
+	// Microsoft 365 (work/school) and Outlook.com accounts: an app
+	// registration of your own (Microsoft Entra admin center, "Accounts in
+	// any organizational directory and personal Microsoft accounts", Web
+	// redirect BASE_URL/api/v1/accounts/microsoft/callback, a client secret,
+	// delegated Graph permissions Calendars.ReadWrite and User.Read).
+	MicrosoftClientID     string
+	MicrosoftClientSecret string
+
 	DemoData bool
 }
 
@@ -135,9 +143,11 @@ func Load() (*Config, error) {
 		NotifyURL:  env("NOTIFY_URL", ""),
 		NotifyKind: strings.ToLower(env("NOTIFY_KIND", "apprise")),
 
-		HolidayCountry:     strings.ToUpper(env("HOLIDAY_COUNTRY", "")),
-		GoogleClientID:     env("GOOGLE_CLIENT_ID", ""),
-		GoogleClientSecret: env("GOOGLE_CLIENT_SECRET", ""),
+		HolidayCountry:        strings.ToUpper(env("HOLIDAY_COUNTRY", "")),
+		GoogleClientID:        env("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret:    env("GOOGLE_CLIENT_SECRET", ""),
+		MicrosoftClientID:     env("MICROSOFT_CLIENT_ID", ""),
+		MicrosoftClientSecret: env("MICROSOFT_CLIENT_SECRET", ""),
 
 		DemoData: envBool("DEMO_DATA", false),
 	}

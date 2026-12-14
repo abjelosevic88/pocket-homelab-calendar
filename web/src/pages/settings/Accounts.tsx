@@ -7,18 +7,26 @@ import { type Option, Select } from '../../components/Select'
 import { Confirm, CoreHint, Empty, errMsg, Field, Loading, MenuButton, Modal, Segmented, Spinner, Switch, useAsync, useToast } from '../../components/ui'
 import { ago, Section, StatusDot } from './common'
 
-type Provider = 'icloud' | 'google' | 'nextcloud' | 'fastmail' | 'caldav' | 'ics'
+type Provider = 'icloud' | 'google' | 'office365' | 'outlook' | 'yahoo' | 'fastmail' | 'nextcloud' | 'caldav' | 'ics'
 
 const PROVIDERS: { id: Provider; name: string; desc: string; icon: string; color: string }[] = [
   { id: 'icloud', name: 'iCloud', desc: 'Apple calendars, with an app-specific password', icon: 'smartphone', color: '#0a84ff' },
   { id: 'google', name: 'Google', desc: 'Sign in with Google — no password stored', icon: 'globe', color: '#ea4335' },
-  { id: 'nextcloud', name: 'Nextcloud', desc: 'Through Pocket Core, or with an app password', icon: 'server', color: '#0082c9' },
+  { id: 'office365', name: 'Office 365', desc: 'Work or school Microsoft account — sign in, no password stored', icon: 'grid', color: '#d83b01' },
+  { id: 'outlook', name: 'Outlook.com', desc: 'Personal Microsoft account: Outlook.com, Hotmail, Live', icon: 'inbox', color: '#0078d4' },
+  { id: 'yahoo', name: 'Yahoo', desc: 'CalDAV with a Yahoo app password', icon: 'mail', color: '#6001d2' },
   { id: 'fastmail', name: 'Fastmail', desc: 'CalDAV with a Fastmail app password', icon: 'mail', color: '#2f6ae1' },
+  { id: 'nextcloud', name: 'Nextcloud', desc: 'Through Pocket Core, or with an app password', icon: 'server', color: '#0082c9' },
   { id: 'caldav', name: 'Other CalDAV', desc: 'Any CalDAV server: address, user, password', icon: 'calendar', color: '#64748b' },
   { id: 'ics', name: 'Subscribe to a URL', desc: 'A read-only ICS or webcal feed', icon: 'rss', color: '#f59e0b' },
 ]
-const KIND_ICON: Record<string, string> = { caldav: 'calendar', google: 'globe', ics: 'rss', nextcloud: 'server' }
-const KIND_NAME: Record<string, string> = { caldav: 'CalDAV', google: 'Google', ics: 'Subscription', nextcloud: 'Nextcloud' }
+const KIND_ICON: Record<string, string> = { caldav: 'calendar', google: 'globe', microsoft: 'grid', ics: 'rss', nextcloud: 'server' }
+const KIND_NAME: Record<string, string> = { caldav: 'CalDAV', google: 'Google', microsoft: 'Microsoft 365', ics: 'Subscription', nextcloud: 'Nextcloud' }
+// accounts connected through the provider's own sign-in (no address or password here)
+const signIn = (kind: string) => kind === 'google' || kind === 'microsoft'
+const signInProvider = (p: Provider | null) => p === 'google' || p === 'office365' || p === 'outlook'
+const kindLabel = (a: Account) => a.kind === 'microsoft' ? (a.via === 'personal' ? 'Outlook.com' : 'Office 365') : (KIND_NAME[a.kind] || a.kind)
+const startURL = (a: Account) => a.kind === 'microsoft' ? `${V1}/accounts/microsoft/start?account=${a.id}` : `${V1}/accounts/google/start?account=${a.id}`
 const SYNC: Option<number>[] = [5, 15, 30, 60, 360, 1440].map(m => ({ value: m, label: m < 60 ? `Every ${m} minutes` : m === 60 ? 'Every hour' : m === 360 ? 'Every 6 hours' : 'Once a day' }))
 
 interface AccountBody { kind: string; name?: string; url?: string; username?: string; password?: string; via?: 'direct' | 'core' }
@@ -50,7 +58,7 @@ export function AccountsTab() {
         ) : list.loading && !list.data ? <Loading /> : list.error ? (
           <div className="callout danger"><Icon name="alert" size={15} /><span>{list.error}</span></div>
         ) : !list.data?.length ? (
-          <Empty title="No accounts yet" icon="globe">Add iCloud, Google, Nextcloud or any CalDAV account to see those calendars next to yours.</Empty>
+          <Empty title="No accounts yet" icon="globe">Add iCloud, Google, Office 365, Outlook.com, Nextcloud or any CalDAV account to see those calendars next to yours.</Empty>
         ) : (
           <div className="acct-list">
             {list.data.map(a => {
@@ -59,8 +67,8 @@ export function AccountsTab() {
                 <div key={a.id} className="acct-row">
                   <span className="acct-ico"><Icon name={KIND_ICON[a.kind] || 'calendar'} size={17} /></span>
                   <div className="grow">
-                    <div className="acct-name"><span className="ellipsis">{a.name || a.url}</span><span className="badge">{KIND_NAME[a.kind] || a.kind}{a.via === 'core' ? ' · via Core' : ''}</span></div>
-                    <div className="acct-meta ellipsis">{[a.username, a.via === 'core' ? '' : a.url].filter(Boolean).join(' · ')}</div>
+                    <div className="acct-name"><span className="ellipsis">{a.name || a.url}</span><span className="badge">{kindLabel(a)}{a.via === 'core' ? ' · via Core' : ''}</span></div>
+                    <div className="acct-meta ellipsis">{[a.username, a.via === 'core' || signIn(a.kind) ? '' : a.url].filter(Boolean).join(' · ')}</div>
                     <div className="acct-meta">
                       <StatusDot status={status} title={a.last_error || undefined} />
                       {!a.enabled ? 'Paused' : syncing === a.id ? 'Syncing…' : `Synced ${ago(a.last_sync_at)}`} · {a.calendars} calendar{a.calendars === 1 ? '' : 's'}
@@ -73,6 +81,7 @@ export function AccountsTab() {
                   </button>
                   <MenuButton label={`More for ${a.name}`} align="right" items={[
                     { label: 'Edit…', icon: 'edit', onSelect: () => setEdit(a) },
+                    ...(signIn(a.kind) ? [{ label: 'Sign in again…', icon: 'key', onSelect: () => { window.location.href = startURL(a) } }] : []),
                     'sep',
                     { label: 'Remove account…', icon: 'trash', danger: true, onSelect: () => setDel(a) },
                   ]}><Icon name="more" size={16} /></MenuButton>
@@ -85,7 +94,7 @@ export function AccountsTab() {
       {adding && <AddAccount onClose={() => setAdding(false)} onAdded={() => { setAdding(false); list.reload(); reloadCalendars(); bump() }} />}
       {edit && <EditAccount acct={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); reloadCalendars(); bump() }} />}
       {del && <Confirm title={`Remove ${del.name || 'this account'}?`} confirmLabel="Remove"
-        message={<>Its {del.calendars} mirrored calendar{del.calendars === 1 ? '' : 's'} disappear from Pocket Calendar. Nothing is deleted at {KIND_NAME[del.kind] || 'the provider'}.</>}
+        message={<>Its {del.calendars} mirrored calendar{del.calendars === 1 ? '' : 's'} disappear from Pocket Calendar. Nothing is deleted at {kindLabel(del)}.</>}
         onCancel={() => setDel(null)} onConfirm={() => { const a = del; setDel(null); run(() => api.del(`${V1}/accounts/${a.id}`), 'Account removed') }} />}
     </div>
   )
@@ -108,7 +117,7 @@ function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
   const pick = (p: Provider) => {
     setProv(p)
     setTest({ busy: false })
-    setF({ name: '', url: p === 'icloud' ? 'https://caldav.icloud.com' : p === 'fastmail' ? 'https://caldav.fastmail.com/dav/' : '', username: '', password: '' })
+    setF({ name: '', url: p === 'icloud' ? 'https://caldav.icloud.com' : p === 'fastmail' ? 'https://caldav.fastmail.com/dav/' : p === 'yahoo' ? 'https://caldav.calendar.yahoo.com' : '', username: '', password: '' })
   }
   const body = (): AccountBody => {
     const b: AccountBody = { kind: prov === 'nextcloud' ? 'nextcloud' : prov === 'ics' ? 'ics' : 'caldav' }
@@ -119,10 +128,11 @@ function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
     else if (f.username.trim()) { b.username = f.username.trim(); b.password = f.password }
     if (prov === 'icloud' && !b.name) b.name = 'iCloud'
     if (prov === 'fastmail' && !b.name) b.name = 'Fastmail'
+    if (prov === 'yahoo' && !b.name) b.name = 'Yahoo'
     return b
   }
   const valid = () => {
-    if (!prov || prov === 'google') return false
+    if (!prov || signInProvider(prov)) return false
     if (prov === 'nextcloud' && via === 'core') return coreOn
     if (!f.url.trim()) return false
     if (prov !== 'ics' && (!f.username.trim() || !f.password)) return false
@@ -141,7 +151,7 @@ function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
 
   return (
     <Modal size="lg" onClose={onClose} title={p ? <span className="row"><button type="button" className="btn ghost icon-only sm" aria-label="Back to providers" onClick={() => setProv(null)}><Icon name="chevron-left" size={16} /></button>Add {p.name}</span> : 'Add a calendar account'}
-      footer={prov && prov !== 'google' ? <>
+      footer={prov && !signInProvider(prov) ? <>
         <button className="btn" onClick={runTest} disabled={!valid() || test.busy}>{test.busy ? <Spinner /> : <Icon name="activity" size={14} />}Test connection</button>
         <span className="spacer" />
         <button className="btn" onClick={onClose}>Cancel</button>
@@ -170,6 +180,18 @@ function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
                 </>}
             </div>
           )}
+          {(prov === 'office365' || prov === 'outlook') && (
+            <div className="stack">
+              <p className="muted">You’ll be sent to Microsoft to allow Pocket Calendar to read and change your {prov === 'office365' ? 'work or school' : 'Outlook.com'} calendars, then brought back here. Changes go both ways, recurring events included.</p>
+              {sr?.microsoft_configured
+                ? <a className="btn primary lg" href={`${V1}/accounts/microsoft/start?type=${prov === 'office365' ? 'work' : 'personal'}`}><Icon name={prov === 'office365' ? 'grid' : 'inbox'} size={16} />Continue with Microsoft</a>
+                : <>
+                  <button className="btn primary lg" disabled><Icon name="grid" size={16} />Continue with Microsoft</button>
+                  <div className="callout warn"><Icon name="info" size={15} /><span>Microsoft sign-in isn’t set up on this box. Ask the admin to set <code>MICROSOFT_CLIENT_ID</code> and <code>MICROSOFT_CLIENT_SECRET</code> (an app registration in the Microsoft Entra admin center).</span></div>
+                </>}
+              {prov === 'office365' && <p className="help small muted" style={{ margin: 0 }}>Some organisations let only an admin approve new apps. If Microsoft says so, ask your IT admin to approve Pocket Calendar once — or, for a read-only copy, publish your calendar in Outlook on the web (Settings → Calendar → Shared calendars) and use “Subscribe to a URL”.</p>}
+            </div>
+          )}
           {prov === 'nextcloud' && (
             <div>
               <Segmented value={via} onChange={v => { setVia(v); setTest({ busy: false }) }} options={[{ value: 'core', label: 'Through Pocket Core', disabled: !coreOn }, { value: 'direct', label: 'Direct' }]} label="How to connect" />
@@ -179,19 +201,20 @@ function AddAccount({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
           {prov === 'nextcloud' && via === 'core' && (
             <div className="callout info"><Icon name="info" size={15} /><span>Your Nextcloud calendars are reached through Pocket Core as you — no address or password needed.</span></div>
           )}
-          {prov !== 'google' && !(prov === 'nextcloud' && via === 'core') && (<>
+          {!signInProvider(prov) && !(prov === 'nextcloud' && via === 'core') && (<>
             <Field label={prov === 'ics' ? 'Feed address' : 'Server address'} help={prov === 'ics' ? 'An https:// or webcal:// link to an .ics file. It is read-only here.' : prov === 'nextcloud' ? 'Your Nextcloud address, e.g. https://cloud.example.com' : prov === 'caldav' ? 'The CalDAV URL; most servers find the calendars from the base address.' : undefined}>
-              <input value={f.url} onChange={set('url')} inputMode="url" spellCheck={false} autoComplete="off" placeholder={prov === 'ics' ? 'webcal://example.com/calendar.ics' : 'https://'} autoFocus={prov !== 'icloud' && prov !== 'fastmail'} />
+              <input value={f.url} onChange={set('url')} inputMode="url" spellCheck={false} autoComplete="off" placeholder={prov === 'ics' ? 'webcal://example.com/calendar.ics' : 'https://'} autoFocus={prov !== 'icloud' && prov !== 'fastmail' && prov !== 'yahoo'} />
             </Field>
             {prov !== 'ics' && <div className="two-col">
-              <Field label={prov === 'icloud' ? 'Apple ID (email)' : prov === 'fastmail' ? 'Fastmail email' : 'User name'}><input value={f.username} onChange={set('username')} autoComplete="off" spellCheck={false} autoFocus={prov === 'icloud' || prov === 'fastmail'} /></Field>
+              <Field label={prov === 'icloud' ? 'Apple ID (email)' : prov === 'fastmail' ? 'Fastmail email' : prov === 'yahoo' ? 'Yahoo email' : 'User name'}><input value={f.username} onChange={set('username')} autoComplete="off" spellCheck={false} autoFocus={prov === 'icloud' || prov === 'fastmail' || prov === 'yahoo'} /></Field>
               <Field label={prov === 'icloud' ? 'App-specific password' : prov === 'caldav' ? 'Password' : 'App password'}><input type="password" value={f.password} onChange={set('password')} autoComplete="new-password" /></Field>
             </div>}
             {prov === 'icloud' && <p className="help small muted" style={{ margin: 0 }}>Create one at <a href="https://appleid.apple.com" target="_blank" rel="noreferrer">appleid.apple.com</a> → Sign-In and Security → App-Specific Passwords. Your normal Apple password won’t work.</p>}
             {prov === 'fastmail' && <p className="help small muted" style={{ margin: 0 }}>In Fastmail: Settings → Privacy &amp; Security → Manage app passwords → New app password, with access to “Calendars (CalDAV)”.</p>}
+            {prov === 'yahoo' && <p className="help small muted" style={{ margin: 0 }}>In Yahoo: Account info → Account security → Generate app password. Your normal Yahoo password won’t work.</p>}
             {prov === 'nextcloud' && <p className="help small muted" style={{ margin: 0 }}>In Nextcloud: Personal settings → Security → Create new app password.</p>}
           </>)}
-          {prov !== 'google' && <Field label="Name (optional)"><input value={f.name} onChange={set('name')} placeholder={p?.name} /></Field>}
+          {!signInProvider(prov) && <Field label="Name (optional)"><input value={f.name} onChange={set('name')} placeholder={p?.name} /></Field>}
           {test.error && <div className="callout danger"><Icon name="alert" size={15} /><span>{test.error}</span></div>}
           {test.result && (
             <div className="callout success">
@@ -218,7 +241,7 @@ function EditAccount({ acct, onClose, onSaved }: { acct: Account; onClose: () =>
     setBusy(true)
     try {
       const body: Record<string, unknown> = { name: f.name.trim(), sync_minutes: f.sync_minutes }
-      if (!core && acct.kind !== 'google') { body.url = f.url.trim(); body.username = f.username.trim(); if (f.password) body.password = f.password }
+      if (!core && !signIn(acct.kind)) { body.url = f.url.trim(); body.username = f.username.trim(); if (f.password) body.password = f.password }
       await api.put(`${V1}/accounts/${acct.id}`, body)
       toast('Account saved')
       onSaved()
@@ -233,7 +256,7 @@ function EditAccount({ acct, onClose, onSaved }: { acct: Account; onClose: () =>
       <div className="stack">
         <Field label="Name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         {core && !(sr?.core.configured && sr.core.registered) && <div><span className="muted small">This account is connected through Pocket Core, so it can’t sync right now.</span><CoreHint /></div>}
-        {!core && acct.kind !== 'google' && <>
+        {!core && !signIn(acct.kind) && <>
           <Field label="Address"><input value={f.url} onChange={e => setF({ ...f, url: e.target.value })} inputMode="url" spellCheck={false} /></Field>
           {acct.kind !== 'ics' && <div className="two-col">
             <Field label="User name"><input value={f.username} onChange={e => setF({ ...f, username: e.target.value })} autoComplete="off" /></Field>

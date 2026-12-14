@@ -27,14 +27,15 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publicSettings(ctx context.Context, u *store.User, st store.Settings) map[string]any {
 	return map[string]any{
-		"settings":          st,
-		"effective_tz":      s.loc(ctx, u.ID).String(),
-		"box_tz":            s.cfg.Timezone,
-		"box_holidays":      s.cfg.HolidayCountry,
-		"notify_has_token":  st.NotifyToken != "",
-		"notify_box_route":  s.cfg.NotifyURL != "" && s.isOwner(ctx, u.ID),
-		"google_configured": s.cfg.GoogleClientID != "" && s.cfg.GoogleClientSecret != "",
-		"core":              s.coreStatus(),
+		"settings":             st,
+		"effective_tz":         s.loc(ctx, u.ID).String(),
+		"box_tz":               s.cfg.Timezone,
+		"box_holidays":         s.cfg.HolidayCountry,
+		"notify_has_token":     st.NotifyToken != "",
+		"notify_box_route":     s.cfg.NotifyURL != "" && s.isOwner(ctx, u.ID),
+		"google_configured":    s.cfg.GoogleClientID != "" && s.cfg.GoogleClientSecret != "",
+		"microsoft_configured": s.msConfigured(),
+		"core":                 s.coreStatus(),
 	}
 }
 

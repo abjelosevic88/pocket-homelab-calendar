@@ -20,7 +20,7 @@ import (
 )
 
 // The sync engine of external accounts. Every account's calendars are
-// mirrored here as calendars of kind caldav/nextcloud/google/ics. A sync
+// mirrored here as calendars of kind caldav/nextcloud/google/microsoft/ics. A sync
 // pulls (sync-collection with the stored token, else a listing of etags,
 // then calendar-multiget of what changed) and pushes (local edits with
 // If-Match, local deletes). When both sides changed an event, the newer
@@ -278,7 +278,7 @@ func friendlyAccountError(err error) string {
 			}
 		}
 		return "could not reach " + host + " — the box's network dropped or had no route there; it tries again by itself"
-	case errors.Is(err, errGoogleReconnect):
+	case errors.Is(err, errGoogleReconnect), errors.Is(err, errMSReconnect):
 		return err.Error()
 	case errors.Is(err, context.DeadlineExceeded):
 		return "the server took too long to answer"
@@ -296,14 +296,37 @@ func isNetworkError(err error) bool {
 	return errors.As(err, &oe) || errors.As(err, &de)
 }
 
-// ---------- CalDAV accounts (caldav, nextcloud, google) ----------
+// ---------- CalDAV-shaped accounts (caldav, nextcloud, google, microsoft) ----------
 
 func (s *Server) userAgent() string { return "PocketCalendar/" + Version }
 
-// davClient builds the CalDAV client for an account.
-func (s *Server) davClient(ctx context.Context, a *store.Account) (*caldav.Client, error) {
+// remoteCal is what the sync engine needs of the other side: a CalDAV
+// server (*caldav.Client) or Microsoft Graph (*msGraph), which speaks the
+// same hrefs/etags/iCalendar language through an adapter.
+type remoteCal interface {
+	Collection(ctx context.Context, href string) (*caldav.Calendar, error)
+	Sync(ctx context.Context, href, token string) ([]caldav.Change, string, error)
+	ListEvents(ctx context.Context, href string) ([]caldav.Change, error)
+	ListETags(ctx context.Context, href string) ([]caldav.Change, error)
+	Multiget(ctx context.Context, collection string, hrefs []string) ([]caldav.Resource, error)
+	Get(ctx context.Context, href string) (*caldav.Resource, error)
+	Put(ctx context.Context, href, ics, ifMatch string, create bool) (string, error)
+	Delete(ctx context.Context, href, ifMatch string) error
+}
+
+// remoteCreator is a remote that names new events itself (Graph hands out
+// the id), so a new event is created in a collection rather than put at an
+// href chosen here.
+type remoteCreator interface {
+	Create(ctx context.Context, collection, ics string) (href, etag string, err error)
+}
+
+// davClient builds the client for an account's calendars.
+func (s *Server) davClient(ctx context.Context, a *store.Account) (remoteCal, error) {
 	var cl *caldav.Client
 	switch a.Kind {
+	case "microsoft":
+		return s.newMSGraph(ctx, a), nil
 	case "google":
 		id := a.ID
 		cl = caldav.NewBearer(googleAPI.CalDAV, func(ctx context.Context) (string, error) { return s.googleAccessToken(ctx, id) })
@@ -356,9 +379,16 @@ func nextcloudDAV(base string) string {
 }
 
 // remoteCalendars lists the event calendars of an account.
-func (s *Server) remoteCalendars(ctx context.Context, a *store.Account, cl *caldav.Client) ([]caldav.Calendar, error) {
-	if a.Kind == "google" {
+func (s *Server) remoteCalendars(ctx context.Context, a *store.Account, rc remoteCal) ([]caldav.Calendar, error) {
+	switch a.Kind {
+	case "google":
 		return s.googleCalendars(ctx, a)
+	case "microsoft":
+		return rc.(*msGraph).Calendars(ctx)
+	}
+	cl, ok := rc.(*caldav.Client)
+	if !ok {
+		return nil, fmt.Errorf("account kind %s has no calendar listing", a.Kind)
 	}
 	home, err := cl.Home(ctx)
 	if err != nil {
@@ -580,7 +610,7 @@ func (s *Server) pendingDeletes(ctx context.Context, calID int64) map[string]boo
 }
 
 // pullCalendar brings the remote changes of one calendar here.
-func (s *Server) pullCalendar(ctx context.Context, cl *caldav.Client, lc *store.Calendar, rc caldav.Calendar) (int, error) {
+func (s *Server) pullCalendar(ctx context.Context, cl remoteCal, lc *store.Calendar, rc caldav.Calendar) (int, error) {
 	href := lc.RemoteHref
 	if rc.CTag == "" && rc.SyncToken == "" {
 		if info, err := cl.Collection(ctx, href); err == nil {
@@ -800,7 +830,7 @@ func remoteResourceName(uid string) string {
 }
 
 // pushCalendar sends the local deletes and edits of one calendar.
-func (s *Server) pushCalendar(ctx context.Context, cl *caldav.Client, lc *store.Calendar) (int, error) {
+func (s *Server) pushCalendar(ctx context.Context, cl remoteCal, lc *store.Calendar) (int, error) {
 	n := 0
 	var firstErr error
 	dels, err := s.store.RemoteDeletes(ctx, lc.ID)
@@ -849,15 +879,22 @@ func (s *Server) pushCalendar(ctx context.Context, cl *caldav.Client, lc *store.
 
 // pushEvent writes one local change over there; true when the local copy
 // changed because the remote version won.
-func (s *Server) pushEvent(ctx context.Context, cl *caldav.Client, lc *store.Calendar, e *store.EventRow) (bool, error) {
+func (s *Server) pushEvent(ctx context.Context, cl remoteCal, lc *store.Calendar, e *store.EventRow) (bool, error) {
 	href := e.RemoteHref
 	create := href == ""
+	cr, names := cl.(remoteCreator)
+	if create && names {
+		return false, s.createRemote(ctx, cr, lc, e)
+	}
 	if create {
 		href = strings.TrimSuffix(lc.RemoteHref, "/") + "/" + remoteResourceName(e.UID)
 	}
 	etag, err := cl.Put(ctx, href, e.ICS, e.RemoteETag, create)
 	if errors.Is(err, caldav.ErrNotFound) && !create {
 		// gone over there meanwhile: put it back as new
+		if names {
+			return false, s.createRemote(ctx, cr, lc, e)
+		}
 		etag, err = cl.Put(ctx, href, e.ICS, "", true)
 	}
 	if errors.Is(err, caldav.ErrPrecondition) {
@@ -886,4 +923,13 @@ func (s *Server) pushEvent(ctx context.Context, cl *caldav.Client, lc *store.Cal
 		return false, err
 	}
 	return false, s.store.MarkPushed(ctx, e.ID, e.Seq, href, etag)
+}
+
+// createRemote creates a new event on a remote that names it itself.
+func (s *Server) createRemote(ctx context.Context, cr remoteCreator, lc *store.Calendar, e *store.EventRow) error {
+	href, etag, err := cr.Create(ctx, lc.RemoteHref, e.ICS)
+	if err != nil {
+		return err
+	}
+	return s.store.MarkPushed(ctx, e.ID, e.Seq, href, etag)
 }
