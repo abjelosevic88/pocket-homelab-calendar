@@ -233,7 +233,7 @@ Google setup (once per box): in the Google Cloud console create a project, enabl
 and the **CalDAV API**, configure the OAuth consent screen (publish it — in Testing, Google drops the sign-in
 after 7 days), create an OAuth client ID of type **Web application** with the redirect URI
 `BASE_URL/api/v1/accounts/google/callback`, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Calendars are
-listed with the Calendar API (`calendarList`; free/busy-only ones are skipped) and their events go through
+listed with the Calendar API (`calendarList`; ones shared as free/busy only come along read-only, their events as "Busy" blocks) and their events go through
 Google's CalDAV endpoint (`https://apidata.googleusercontent.com/caldav/v2/<calendarId>/events/`) with the
 access token, refreshed automatically.
 

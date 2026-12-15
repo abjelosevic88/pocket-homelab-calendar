@@ -667,6 +667,8 @@ func TestAccountGoogle(t *testing.T) {
 	dav.AddCalendar(holiday, "", "", false)
 	dav.PutObject(email, "g1.ics", caldavtest.Event("g1", "Dentist", "20261030T080000Z", ""))
 	dav.PutObject(holiday, "x.ics", caldavtest.Event("hol1", "Thanksgiving", "20261126T000000Z", ""))
+	dav.AddCalendar("busy@x", "", "", false)
+	dav.PutObject("busy@x", "b1.ics", caldavtest.Event("b1", "Busy", "20261127T170000Z", ""))
 
 	saved, savedHref := googleAPI, googleEventsHref
 	t.Cleanup(func() { googleAPI, googleEventsHref = saved, savedHref })
@@ -751,8 +753,13 @@ func TestAccountGoogle(t *testing.T) {
 	if primary == nil || hol == nil || primary.ReadOnly || !hol.ReadOnly || primary.Kind != "google" || primary.Color != "#9fe1e7" {
 		t.Fatalf("google calendars: %+v %+v", primary, hol)
 	}
-	if e.calendarByName(a.ID, "Busy only") != nil {
-		t.Fatal("free/busy-only calendar mirrored")
+	// a calendar shared as free/busy only comes along read-only, with its "Busy" blocks
+	busy := e.calendarByName(a.ID, "Busy only")
+	if busy == nil || !busy.ReadOnly {
+		t.Fatalf("free/busy-only calendar: %+v", busy)
+	}
+	if evs := e.events(busy.ID); evs["b1"] == nil || evs["b1"].Summary != "Busy" {
+		t.Fatalf("free/busy-only events: %+v", evs)
 	}
 	if evs := e.events(primary.ID); evs["g1"] == nil || evs["g1"].Summary != "Dentist" {
 		t.Fatalf("google events: %+v", evs)

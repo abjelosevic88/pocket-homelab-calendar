@@ -403,6 +403,8 @@ func (s *Server) googleAccessToken(ctx context.Context, accountID int64) (string
 }
 
 // googleCalendars lists the account's calendars through the Calendar API.
+// Calendars someone shared as "free/busy only" come along too, read-only:
+// Google hands their events out as plain "Busy" blocks.
 func (s *Server) googleCalendars(ctx context.Context, a *store.Account) ([]caldav.Calendar, error) {
 	access, err := s.googleAccessToken(ctx, a.ID)
 	if err != nil {
@@ -431,7 +433,7 @@ func (s *Server) googleCalendars(ctx context.Context, a *store.Account) ([]calda
 			return nil, err
 		}
 		for _, it := range res.Items {
-			if it.Deleted || it.ID == "" || it.AccessRole == "freeBusyReader" {
+			if it.Deleted || it.ID == "" {
 				continue
 			}
 			order := len(out) + 1
