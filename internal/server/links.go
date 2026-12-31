@@ -18,6 +18,7 @@ import (
 var linkOffers = []core.Offer{
 	{Scope: "calendar:read", Name: "See your calendar", Description: "Read your calendars, the events in a date range (recurring events expanded), invitations and search (what Pocket Day writes into the journal, what Pocket Hub shows as \"next up\")."},
 	{Scope: "calendar:write", Name: "Add events to your calendar", Description: "Create events and change or delete the ones the app created itself (Pocket Travel's flights and stays, Pocket Kitchen's dinner plan, Pocket Garage's service appointments)."},
+	{Scope: "calendar:imip", Name: "Sync email invitations and RSVPs", Description: "Record incoming Accept/Maybe/Decline replies from email on your events, and add or cancel email invitations by UID."},
 }
 
 // portable is what Pocket Move may copy out and bring in for a person
@@ -50,6 +51,7 @@ var capabilities = core.Capabilities{
 // serviceUses are the third-party services reached through Core for a person.
 var serviceUses = []core.ServiceUse{
 	{Type: "nextcloud", Reason: "Show your Nextcloud calendars (and contact birthdays) here and keep them in sync both ways"},
+	core.MeetingServiceUse("Create video meeting links on your meeting server"),
 }
 
 type linkRoute struct {
@@ -62,8 +64,9 @@ var linkRoutes = []linkRoute{
 	{"GET", regexp.MustCompile(`^/api/v1/auth/me$`), ""},
 	{"GET", regexp.MustCompile(`^/api/v1/(calendars|events|invitations|search|changes)$`), "calendar:read"},
 	{"GET", regexp.MustCompile(`^/api/v1/events/[0-9]+(:[0-9TZ]+)?(/ics)?$`), "calendar:read"},
-	{"POST", regexp.MustCompile(`^/api/v1/(events|events/quick)$`), "calendar:write"},
+	{"POST", regexp.MustCompile(`^/api/v1/(events|events/quick|meetings/new)$`), "calendar:write"},
 	{"PUT DELETE", regexp.MustCompile(`^/api/v1/events/[0-9]+(:[0-9TZ]+)?$`), "calendar:write"},
+	{"POST", regexp.MustCompile(`^/api/v1/events/imip$`), "calendar:imip"},
 }
 
 var errLinkScope = errors.New("outside the link's scope")
@@ -164,6 +167,8 @@ func (s *Server) reportModes(ctx context.Context) {
 			}
 		}
 		modes = append(modes, core.ConnMode{User: email, Target: "service:nextcloud", Mode: mode})
+		modes = append(modes, core.ConnMode{User: email, Target: "service:" + core.MeetingServiceType, Mode: s.integrationMode(st, "meetings")})
+		modes = append(modes, core.ConnMode{User: email, Target: "mail", Mode: s.integrationMode(st, "mail")})
 	}
 	if err := s.core.ReportModes(ctx, modes); err != nil {
 		s.log.Debug("pocket core: report modes", "err", err)

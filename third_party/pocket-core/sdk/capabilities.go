@@ -42,11 +42,17 @@ const (
 	ScopeDay     = "pocket:day"
 	ScopeWidget  = "pocket:widget"
 	ScopeCapture = "pocket:capture"
+	ScopeAttach  = "pocket:attach"
+	ScopeWaiting = "pocket:waiting"
+	ScopeDecide  = "pocket:decide"
 
 	SearchPath  = "/api/v1/pocket/search"
 	DayPath     = "/api/v1/pocket/day/" // + YYYY-MM-DD
 	WidgetPath  = "/api/v1/pocket/widget"
 	CapturePath = "/api/v1/pocket/capture"
+	AttachPath  = "/api/v1/pocket/attach" // + "/{id}/thumb" for a small picture
+	// WaitingPath lists what waits (GET, pocket:waiting) and decides one item (POST, pocket:decide).
+	WaitingPath = "/api/v1/pocket/waiting"
 
 	// EveryApp as Use.App asks for the scopes in every app that offers them.
 	EveryApp = "*"
@@ -70,6 +76,85 @@ type Capabilities struct {
 	Widget *Widget `json:"widget,omitempty"`
 	// Capture: a quick line typed elsewhere can be kept here.
 	Capture *QuickCapture `json:"capture,omitempty"`
+	// Attach: the person's files here can be picked from another app's
+	// "Attach from Pocket" (by reference, nothing is copied).
+	Attach *Attachable `json:"attach,omitempty"`
+	// Waiting: things here wait for the person to decide (an unsorted memo, a
+	// visit to rate, something that ran out), and can be decided from one list
+	// across the apps.
+	Waiting *WaitingList `json:"waiting,omitempty"`
+}
+
+// WaitingList describes the things in the app that wait for the person.
+type WaitingList struct {
+	// What says what waits, in plain words: "Voice memos you have not sorted yet".
+	What string `json:"what,omitempty"`
+	// Kinds an item can be, each with what can be done about it.
+	Kinds []WaitingKind `json:"kinds,omitempty"`
+}
+
+// WaitingKind is one kind of thing that waits.
+type WaitingKind struct {
+	// Kind is the app's own word, sent back with a decision: "memo".
+	Kind string `json:"kind"`
+	// One and Many name an item: "voice memo", "voice memos".
+	One  string `json:"one,omitempty"`
+	Many string `json:"many,omitempty"`
+	// Actions are what the person can do about one, most likely first. None =
+	// the list only shows them (and the app declares no pocket:decide).
+	Actions []WaitingAction `json:"actions,omitempty"`
+}
+
+// WaitingAction is one thing that can be done about a waiting item.
+type WaitingAction struct {
+	// Action is the app's own word, sent back: "archive".
+	Action string `json:"action"`
+	// Label for the button: "Archive".
+	Label string `json:"label,omitempty"`
+	// What says what it does: "Keeps the memo and takes it out of the inbox".
+	What string `json:"what,omitempty"`
+	// Style: "" (plain), "primary" (the usual choice) or "danger" (it deletes).
+	Style string `json:"style,omitempty"`
+	// Input the action needs with it: "" (none), "rating" (1–5), "date"
+	// (YYYY-MM-DD) or "text" (a line, at most 2,000 characters).
+	Input string `json:"input,omitempty"`
+}
+
+// kind finds a declared kind; an empty word is the only kind when there is one.
+func (q *WaitingList) kind(word string) *WaitingKind {
+	if q == nil {
+		return nil
+	}
+	if word == "" && len(q.Kinds) == 1 {
+		return &q.Kinds[0]
+	}
+	for i := range q.Kinds {
+		if q.Kinds[i].Kind == word && word != "" {
+			return &q.Kinds[i]
+		}
+	}
+	return nil
+}
+
+// decidable reports whether any kind takes an action.
+func (q *WaitingList) decidable() bool {
+	if q == nil {
+		return false
+	}
+	for _, k := range q.Kinds {
+		if len(k.Actions) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Attachable describes what Core's "Attach from Pocket" picker shows of the app.
+type Attachable struct {
+	// What says it in plain words: "Your files and folders".
+	What string `json:"what,omitempty"`
+	// Kinds an item can be, singular: "file", "photo", "document".
+	Kinds []string `json:"kinds,omitempty"`
 }
 
 // Searchable describes what Search finds in the app.
@@ -122,7 +207,8 @@ type CaptureKind struct {
 
 // Any reports whether the app declared a capability.
 func (c Capabilities) Any() bool {
-	return c.Search != nil || c.Day != nil || c.Widget != nil || (c.Capture != nil && len(c.Capture.Kinds) > 0)
+	return c.Search != nil || c.Day != nil || c.Widget != nil || (c.Capture != nil && len(c.Capture.Kinds) > 0) || c.Attach != nil ||
+		(c.Waiting != nil && len(c.Waiting.Kinds) > 0)
 }
 
 // Offers are the link scopes the capabilities need; Register adds them.
@@ -140,6 +226,15 @@ func (c Capabilities) Offers() []Offer {
 	if c.Capture != nil && len(c.Capture.Kinds) > 0 {
 		out = append(out, Offer{Scope: ScopeCapture, Name: "Keep a quick line", Description: "Add something you typed elsewhere as a new item here (Pocket Hub). It adds; it never changes or deletes what you have."})
 	}
+	if c.Attach != nil {
+		out = append(out, Offer{Scope: ScopeAttach, Name: "Pick a file to attach", Description: "List your files here so you can pick one in Pocket Core's \"Attach from Pocket\" in another app. Only your own; nothing is copied or changed."})
+	}
+	if c.Waiting != nil && len(c.Waiting.Kinds) > 0 {
+		out = append(out, Offer{Scope: ScopeWaiting, Name: "See what waits for you", Description: "Read the things here that wait for you to decide, for one list across your apps (Pocket Hub). Only your own things; nothing is changed."})
+	}
+	if c.Waiting.decidable() {
+		out = append(out, Offer{Scope: ScopeDecide, Name: "Decide what waits", Description: "Do one of the things this app lists to an item that waits for you, when you choose it elsewhere (Pocket Hub): file it, mark it done, rate it. Only your own things, one item at a time."})
+	}
 	return out
 }
 
@@ -154,11 +249,21 @@ func (c Capabilities) For(scope string) any {
 		return c.Widget
 	case scope == ScopeCapture && c.Capture != nil && len(c.Capture.Kinds) > 0:
 		return c.Capture
+	case scope == ScopeAttach && c.Attach != nil:
+		return c.Attach
+	case scope == ScopeWaiting && c.Waiting != nil && len(c.Waiting.Kinds) > 0:
+		return c.Waiting
+	case scope == ScopeDecide && c.Waiting.decidable():
+		return c.Waiting
 	}
 	return nil
 }
 
-var dayPathRe = regexp.MustCompile(`^` + regexp.QuoteMeta(DayPath) + `\d{4}-\d{2}-\d{2}$`)
+var (
+	dayPathRe   = regexp.MustCompile(`^` + regexp.QuoteMeta(DayPath) + `\d{4}-\d{2}-\d{2}$`)
+	attachIDRe  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,120}$`)
+	thumbPathRe = regexp.MustCompile(`^` + regexp.QuoteMeta(AttachPath) + `/[A-Za-z0-9._:-]{1,120}/thumb$`)
+)
 
 // LinkAllows reports whether a link token with these scopes may make this
 // request under the capabilities: each scope opens its one route, with its
@@ -186,6 +291,12 @@ func (c Capabilities) LinkAllows(scopes []string, r *http.Request) bool {
 		return read && c.Widget != nil && has(ScopeWidget)
 	case path == CapturePath:
 		return r.Method == http.MethodPost && c.Capture != nil && len(c.Capture.Kinds) > 0 && has(ScopeCapture)
+	case path == AttachPath || thumbPathRe.MatchString(path):
+		return read && c.Attach != nil && has(ScopeAttach)
+	case path == WaitingPath && read:
+		return c.Waiting != nil && len(c.Waiting.Kinds) > 0 && has(ScopeWaiting)
+	case path == WaitingPath:
+		return r.Method == http.MethodPost && c.Waiting.decidable() && has(ScopeDecide)
 	}
 	return false
 }
@@ -514,6 +625,304 @@ func (q *QuickCapture) CaptureHandler(fn func(r *http.Request, in CaptureInput) 
 	}
 }
 
+// ---- Waiting ----
+
+// WaitingData is what waits for the person in the app (the answer of GET WaitingPath).
+type WaitingData struct {
+	// Total is how many wait in all; Items may be the first few of them.
+	Total int `json:"total"`
+	// Items, the one to decide first on top.
+	Items []WaitingItem `json:"items"`
+	// Kinds are the kinds the app declared, with their actions: WaitingHandler
+	// fills them in, so a reader needs nothing but this answer.
+	Kinds []WaitingKind `json:"kinds,omitempty"`
+	// URL opens the place in the app where they wait; default the app itself.
+	URL string `json:"url,omitempty"`
+}
+
+// WaitingItem is one thing that waits.
+type WaitingItem struct {
+	// ID is the app's own id (at most 200 characters), sent back with a decision.
+	ID string `json:"id"`
+	// Kind is one of the declared kinds; empty = the only one.
+	Kind  string `json:"kind,omitempty"`
+	Title string `json:"title"`
+	// Detail is a short second line: "Expired 12 days ago".
+	Detail string `json:"detail,omitempty"`
+	// Text is more of the item to read before deciding (a memo's words), at most 2,000 characters.
+	Text string `json:"text,omitempty"`
+	// Since is when it started to wait (RFC 3339); empty = not known.
+	Since string `json:"since,omitempty"`
+	// URL opens it in the app: a path or an absolute URL.
+	URL string `json:"url,omitempty"`
+	// Actions that fit this item, of its kind's, in the order to show. Empty = all of them.
+	Actions []string `json:"actions,omitempty"`
+}
+
+const (
+	defaultWaitingLimit = 20
+	maxWaitingLimit     = 50
+)
+
+// WaitingHandler serves GET WaitingPath for the kinds the app declared. fn
+// runs as the request's person and returns what waits for them, the one to
+// decide first on top, at most limit items; nil = nothing waits.
+func (q *WaitingList) WaitingHandler(fn func(r *http.Request, limit int) (*WaitingData, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if q == nil || len(q.Kinds) == 0 {
+			capabilityJSON(w, http.StatusNotFound, map[string]string{"error": "nothing waits here"})
+			return
+		}
+		limit := defaultWaitingLimit
+		if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+			limit = min(n, maxWaitingLimit)
+		}
+		d, err := fn(r, limit)
+		if err != nil {
+			capabilityError(w, err)
+			return
+		}
+		out := WaitingData{Items: []WaitingItem{}, Kinds: q.Kinds}
+		if d != nil {
+			out.URL = d.URL
+			for _, it := range d.Items {
+				k := q.kind(it.Kind)
+				it.ID, it.Title = strings.TrimSpace(it.ID), oneLine(it.Title, 200)
+				if k == nil || it.ID == "" || len(it.ID) > 200 || it.Title == "" {
+					continue
+				}
+				it.Kind, it.Detail = k.Kind, oneLine(it.Detail, 200)
+				if r := []rune(it.Text); len(r) > 2000 {
+					it.Text = strings.TrimSpace(string(r[:1999])) + "…"
+				}
+				var fit []string
+				for _, word := range it.Actions {
+					for _, a := range k.Actions {
+						if a.Action == word {
+							fit = append(fit, word)
+							break
+						}
+					}
+				}
+				it.Actions = fit
+				if out.Items = append(out.Items, it); len(out.Items) == limit {
+					break
+				}
+			}
+			out.Total = max(d.Total, len(out.Items))
+		}
+		capabilityJSON(w, http.StatusOK, out)
+	}
+}
+
+// DecideInput is one decision about one waiting item (the body of POST WaitingPath).
+type DecideInput struct {
+	// RequestID names the attempt (16–80 of A-Z a-z 0-9 _ -): the same id again must not act twice.
+	RequestID string `json:"request_id"`
+	// ID and Kind name the item, as the list gave them; Kind may be empty when the app has one kind.
+	ID   string `json:"id"`
+	Kind string `json:"kind,omitempty"`
+	// Action is one of the kind's actions.
+	Action string `json:"action"`
+	// Value is what the action's Input asks for: "4", "2027-03-01", a line of text.
+	Value string `json:"value,omitempty"`
+}
+
+// DecideResult is what a decision did.
+type DecideResult struct {
+	// Line says it in a few words: "Archived".
+	Line string `json:"line,omitempty"`
+	// Waiting: the item still waits after this (it was only changed). Default: it left the list.
+	Waiting bool `json:"waiting,omitempty"`
+	// URL opens what it is now, or what it became: a path or an absolute URL.
+	URL string `json:"url,omitempty"`
+}
+
+// ErrDecide is a decision the person can fix (a date in the past, a list that
+// is full); DecideHandler answers 400 with its text. Wrap it:
+// fmt.Errorf("%w: …", ErrDecide).
+var ErrDecide = errors.New("can't do that")
+
+// ErrNotWaiting says the item is not on the list (any more): decided
+// elsewhere, deleted, or never this person's. DecideHandler answers 404; the
+// asking app takes it off its list.
+var ErrNotWaiting = errors.New("this no longer waits")
+
+// DecideHandler serves POST WaitingPath for the actions the app declared. fn
+// gets a checked input (a known kind, one of its actions, a value that fits
+// the action's input, a request id) and runs as the request's person. It acts
+// on that one item only when it is theirs and still waits (else
+// ErrNotWaiting), and must answer the same for the same RequestID without
+// acting again (Client.NewOperation does that).
+func (q *WaitingList) DecideHandler(fn func(r *http.Request, in DecideInput) (*DecideResult, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bad := func(msg string) { capabilityJSON(w, http.StatusBadRequest, map[string]string{"error": msg}) }
+		if !q.decidable() {
+			capabilityJSON(w, http.StatusNotFound, map[string]string{"error": "nothing can be decided here"})
+			return
+		}
+		var in DecideInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+			bad("invalid json")
+			return
+		}
+		in.ID, in.Kind, in.Action, in.Value = strings.TrimSpace(in.ID), strings.TrimSpace(in.Kind), strings.TrimSpace(in.Action), strings.TrimSpace(in.Value)
+		k := q.kind(in.Kind)
+		var action *WaitingAction
+		if k != nil {
+			for i := range k.Actions {
+				if k.Actions[i].Action == in.Action && in.Action != "" {
+					action = &k.Actions[i]
+				}
+			}
+		}
+		switch {
+		case !requestIDRe.MatchString(in.RequestID):
+			bad("request_id must be 16–80 letters, digits, _ or -")
+			return
+		case in.ID == "" || len(in.ID) > 200:
+			bad("say which item")
+			return
+		case k == nil:
+			bad("this app has no such kind of item")
+			return
+		case action == nil:
+			bad("this cannot be done to it here")
+			return
+		}
+		in.Kind = k.Kind
+		switch action.Input {
+		case "rating":
+			if n, err := strconv.Atoi(in.Value); err != nil || n < 1 || n > 5 {
+				bad("give a rating from 1 to 5")
+				return
+			}
+		case "date":
+			if _, err := time.Parse("2006-01-02", in.Value); err != nil {
+				bad("dates must be YYYY-MM-DD")
+				return
+			}
+		case "text":
+			if in.Value == "" || len([]rune(in.Value)) > 2000 {
+				bad("write a line (at most 2,000 characters)")
+				return
+			}
+		default:
+			in.Value = ""
+		}
+		res, err := fn(r, in)
+		switch {
+		case errors.Is(err, ErrNotWaiting):
+			capabilityJSON(w, http.StatusNotFound, map[string]string{"error": ErrNotWaiting.Error()})
+			return
+		case errors.Is(err, ErrDecide):
+			bad(strings.TrimPrefix(err.Error(), ErrDecide.Error()+": "))
+			return
+		case err != nil:
+			capabilityError(w, err)
+			return
+		}
+		if res == nil {
+			res = &DecideResult{}
+		}
+		res.Line = oneLine(res.Line, 200)
+		capabilityJSON(w, http.StatusOK, res)
+	}
+}
+
+// ---- Attach ----
+
+// AttachItem is one file the picker can show.
+type AttachItem struct {
+	// ID is the app's own id (letters, digits, . _ : -; at most 120).
+	ID string `json:"id"`
+	// Kind is one of the app's Attachable.Kinds: "file", "photo".
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Sub is a short second line: the folder, the album, "Scanned 3 May".
+	Sub  string `json:"sub,omitempty"`
+	Mime string `json:"mime,omitempty"`
+	Size int64  `json:"size,omitempty"`
+	// Date is RFC 3339 or YYYY-MM-DD; empty when it has none.
+	Date string `json:"date,omitempty"`
+	// URL opens the item in the app (a path or absolute).
+	URL string `json:"url"`
+	// Thumb: GET /api/v1/pocket/attach/{id}/thumb answers a small picture.
+	Thumb bool `json:"thumb,omitempty"`
+}
+
+// AttachResults is the attach route's answer; Next, when set, is passed back
+// as ?cursor= for more.
+type AttachResults struct {
+	Items []AttachItem `json:"items"`
+	Next  string       `json:"next,omitempty"`
+}
+
+// AttachQuery is what the picker asked for.
+type AttachQuery struct {
+	Q      string   // words; "" = the newest first
+	Kind   string   // one of Attachable.Kinds; "" = all
+	Accept []string // mime types or families ("image/*", "application/pdf"); empty = anything
+	Limit  int      // 1–60
+	Cursor string   // from the previous answer's Next
+}
+
+// Accepts reports whether a mime type is one the picker asked for.
+func (q AttachQuery) Accepts(mime string) bool {
+	if len(q.Accept) == 0 {
+		return true
+	}
+	mime = strings.ToLower(strings.TrimSpace(strings.SplitN(mime, ";", 2)[0]))
+	for _, a := range q.Accept {
+		if a == "*/*" || a == mime || (strings.HasSuffix(a, "/*") && strings.HasPrefix(mime, strings.TrimSuffix(a, "*"))) {
+			return true
+		}
+	}
+	return false
+}
+
+// AttachHandler answers GET /api/v1/pocket/attach?q=&kind=&accept=&limit=&cursor=.
+// It trims and caps the query, drops items without an id or title, keeps
+// only the mime types asked for, and cuts long lines.
+func AttachHandler(fn func(r *http.Request, q AttachQuery) (*AttachResults, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query()
+		q := AttachQuery{Q: oneLine(v.Get("q"), 200), Kind: strings.TrimSpace(v.Get("kind")), Cursor: strings.TrimSpace(v.Get("cursor")), Limit: 30}
+		if n, err := strconv.Atoi(v.Get("limit")); err == nil && n > 0 {
+			q.Limit = min(n, 60)
+		}
+		if len(q.Cursor) > 200 {
+			q.Cursor = ""
+		}
+		for _, a := range strings.Split(v.Get("accept"), ",") {
+			if a = strings.ToLower(strings.TrimSpace(a)); a != "" && strings.Contains(a, "/") && len(q.Accept) < 20 {
+				q.Accept = append(q.Accept, a)
+			}
+		}
+		res, err := fn(r, q)
+		if err != nil {
+			capabilityError(w, err)
+			return
+		}
+		out := AttachResults{Items: []AttachItem{}}
+		if res != nil {
+			out.Next = res.Next
+			for _, it := range res.Items {
+				it.Title = oneLine(it.Title, 300)
+				it.Sub = oneLine(it.Sub, 200)
+				if !attachIDRe.MatchString(it.ID) || it.Title == "" || !q.Accepts(it.Mime) {
+					continue
+				}
+				out.Items = append(out.Items, it)
+				if len(out.Items) == q.Limit {
+					break
+				}
+			}
+		}
+		capabilityJSON(w, http.StatusOK, out)
+	}
+}
+
 func capabilityJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -721,6 +1130,40 @@ func (c *Client) WidgetIn(ctx context.Context, email, app string) (*WidgetData, 
 		d.Items[i].URL = absURL(public, d.Items[i].URL)
 	}
 	return &d, nil
+}
+
+// WaitingIn reads what waits for the person in one app (at most limit items;
+// 0 = the app's usual number). URLs come back absolute.
+func (c *Client) WaitingIn(ctx context.Context, email, app string, limit int) (*WaitingData, error) {
+	path := WaitingPath
+	if limit > 0 {
+		path += "?" + url.Values{"limit": {strconv.Itoa(limit)}}.Encode()
+	}
+	var d WaitingData
+	public, err := c.capabilityCall(ctx, email, app, ScopeWaiting, http.MethodGet, path, nil, &d)
+	if err != nil {
+		return nil, err
+	}
+	if d.URL = absURL(public, d.URL); d.URL == "" {
+		d.URL = public
+	}
+	for i := range d.Items {
+		d.Items[i].URL = absURL(public, d.Items[i].URL)
+	}
+	return &d, nil
+}
+
+// DecideIn does one of an item's actions in one app for the person. An item
+// that no longer waits comes back as a *CapabilityError with Status 404. The
+// URL comes back absolute.
+func (c *Client) DecideIn(ctx context.Context, email, app string, in DecideInput) (*DecideResult, error) {
+	var res DecideResult
+	public, err := c.capabilityCall(ctx, email, app, ScopeDecide, http.MethodPost, WaitingPath, in, &res)
+	if err != nil {
+		return nil, err
+	}
+	res.URL = absURL(public, res.URL)
+	return &res, nil
 }
 
 // CaptureIn keeps a quick line in one app for the person. The URL comes back absolute.

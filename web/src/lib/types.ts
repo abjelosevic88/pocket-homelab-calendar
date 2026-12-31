@@ -65,6 +65,8 @@ export interface SettingsResponse {
   notify_box_route: boolean
   google_configured: boolean
   microsoft_configured?: boolean
+  meeting_enabled?: boolean
+  meeting_base_url?: string
   core: CoreStatus
 }
 

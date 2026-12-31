@@ -69,6 +69,13 @@ func (s *Store) GetEventByUID(ctx context.Context, calID int64, uid string) (*Ev
 	return scanEvent(s.DB.QueryRowContext(ctx, `SELECT `+eventCols+` FROM events e WHERE e.calendar_id = ? AND e.uid = ?`, calID, uid))
 }
 
+// FindEventByUIDForUser returns the first event with uid in any calendar owned
+// by userID (preferring local calendars).
+func (s *Store) FindEventByUIDForUser(ctx context.Context, userID int64, uid string) (*EventRow, error) {
+	return scanEvent(s.DB.QueryRowContext(ctx, `SELECT `+eventCols+` FROM events e JOIN calendars c ON c.id = e.calendar_id
+		WHERE c.user_id = ? AND e.uid = ? ORDER BY CASE WHEN c.kind = 'local' THEN 0 ELSE 1 END, e.id LIMIT 1`, userID, uid))
+}
+
 // GetEventByRemote returns the event mirrored from a remote resource.
 func (s *Store) GetEventByRemote(ctx context.Context, calID int64, remoteHref string) (*EventRow, error) {
 	return scanEvent(s.DB.QueryRowContext(ctx, `SELECT `+eventCols+` FROM events e WHERE e.calendar_id = ? AND e.remote_href = ?`, calID, remoteHref))

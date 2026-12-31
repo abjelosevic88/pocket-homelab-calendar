@@ -19,13 +19,14 @@ import (
 
 // eventPatch is the body of create and update; absent keys stay as they are.
 type eventPatch struct {
-	CalendarID  *int64           `json:"calendar_id"`
-	Title       *string          `json:"title"`
-	Description *string          `json:"description"`
-	Location    *string          `json:"location"`
-	URL         *string          `json:"url"`
-	Conference  *string          `json:"conference"`
-	AllDay      *bool            `json:"all_day"`
+	CalendarID    *int64           `json:"calendar_id"`
+	Title         *string          `json:"title"`
+	Description   *string          `json:"description"`
+	Location      *string          `json:"location"`
+	URL           *string          `json:"url"`
+	Conference    *string          `json:"conference"`
+	CreateMeeting bool             `json:"create_meeting"`
+	AllDay        *bool            `json:"all_day"`
 	Start       *string          `json:"start"`
 	End         *string          `json:"end"`
 	TZ          *string          `json:"tz"`
@@ -352,6 +353,13 @@ func (s *Server) createEvent(ctx context.Context, u *store.User, cal *store.Cale
 		t := "New event"
 		p.Title = &t
 	}
+	if p.CreateMeeting && (p.Conference == nil || strings.TrimSpace(*p.Conference) == "") {
+		link, err := s.newMeetingURL(ctx, u, *p.Title)
+		if err != nil {
+			return nil, badRequest(err.Error())
+		}
+		p.Conference = &link
+	}
 	st, _ := s.store.GetSettings(ctx, u.ID)
 	allDay := p.AllDay != nil && *p.AllDay
 	if p.Alarms == nil {
@@ -381,7 +389,11 @@ func (s *Server) createEvent(ctx context.Context, u *store.User, cal *store.Cale
 	ical.ApplyEvent(comp, in)
 	c := ical.NewCalendar()
 	c.Children = append(c.Children, comp)
-	hooks := []store.Hook{s.eventHook(ctx, "created", cal, uid, *p.Title, source)}
+	icsStr := c.String()
+	hooks := []store.Hook{
+		s.eventHook(ctx, "created", cal, uid, *p.Title, source),
+		s.imipSendHook(ctx, u, cal, nil, icsStr, false, source),
+	}
 	for _, fn := range with {
 		hooks = append(hooks, func(tx *sql.Tx) error {
 			var id int64
@@ -391,10 +403,11 @@ func (s *Server) createEvent(ctx context.Context, u *store.User, cal *store.Cale
 			return fn(tx, id)
 		})
 	}
-	row, _, err := s.store.SaveEvent(ctx, store.EventWrite{CalendarID: cal.ID, ICS: c.String(), Loc: s.calLoc(ctx, cal.ID), Source: source, Actor: u.ID}, hooks...)
+	row, _, err := s.store.SaveEvent(ctx, store.EventWrite{CalendarID: cal.ID, ICS: icsStr, Loc: s.calLoc(ctx, cal.ID), Source: source, Actor: u.ID}, hooks...)
 	if err != nil {
 		return nil, err
 	}
+	s.pokeIMIP()
 	s.afterWrite(ctx, u, nil, row, true)
 	return row, nil
 }
@@ -690,21 +703,25 @@ func (s *Server) updateEvent(ctx context.Context, u *store.User, row *store.Even
 			return nil, "", err
 		}
 		moved, _, err := s.store.SaveEvent(ctx, store.EventWrite{CalendarID: target.ID, Href: row.Href, ICS: ics, Loc: s.calLoc(ctx, target.ID), Source: row.Source, Actor: u.ID},
-			s.eventHook(ctx, "created", target, row.UID, m.Summary, source))
+			s.eventHook(ctx, "created", target, row.UID, m.Summary, source),
+			s.imipSendHook(ctx, u, target, before, ics, false, source))
 		if err != nil {
 			return nil, "", err
 		}
 		if err := s.store.DeleteEvent(ctx, row, store.DeleteEventOpts{Actor: u.ID}, s.eventHook(ctx, "deleted", cal, row.UID, m.Summary, source)); err != nil {
 			return nil, "", err
 		}
+		s.pokeIMIP()
 		s.afterWrite(ctx, u, before, moved, false)
 		return moved, retKey, nil
 	}
 	saved, _, err := s.store.SaveEvent(ctx, store.EventWrite{CalendarID: row.CalendarID, Href: row.Href, ICS: ics, Loc: loc, Source: source, Actor: u.ID},
-		s.eventHook(ctx, "updated", cal, row.UID, m.Summary, source))
+		s.eventHook(ctx, "updated", cal, row.UID, m.Summary, source),
+		s.imipSendHook(ctx, u, cal, before, ics, false, source))
 	if err != nil {
 		return nil, "", err
 	}
+	s.pokeIMIP()
 	s.afterWrite(ctx, u, before, saved, false)
 	return saved, retKey, nil
 }
@@ -807,10 +824,13 @@ func (s *Server) deleteEvent(ctx context.Context, u *store.User, row *store.Even
 		ical.Touch(res.Master)
 	default:
 		var restoreID int64
-		err := s.store.DeleteEvent(ctx, row, store.DeleteEventOpts{Actor: u.ID, KeepCopy: true}, s.eventHook(ctx, "deleted", cal, row.UID, m.Summary, source))
+		err := s.store.DeleteEvent(ctx, row, store.DeleteEventOpts{Actor: u.ID, KeepCopy: true},
+			s.eventHook(ctx, "deleted", cal, row.UID, m.Summary, source),
+			s.imipSendHook(ctx, u, cal, res, "", true, source))
 		if err != nil {
 			return 0, err
 		}
+		s.pokeIMIP()
 		_ = s.store.DB.QueryRowContext(ctx, `SELECT MAX(id) FROM deleted_events WHERE user_id = ? AND uid = ?`, u.ID, row.UID).Scan(&restoreID)
 		s.afterDelete(ctx, u, row)
 		return restoreID, nil

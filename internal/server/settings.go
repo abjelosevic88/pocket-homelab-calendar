@@ -26,6 +26,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publicSettings(ctx context.Context, u *store.User, st store.Settings) map[string]any {
+	meetBase, _ := s.meetingBaseURL(ctx, u)
 	return map[string]any{
 		"settings":             st,
 		"effective_tz":         s.loc(ctx, u.ID).String(),
@@ -35,6 +36,8 @@ func (s *Server) publicSettings(ctx context.Context, u *store.User, st store.Set
 		"notify_box_route":     s.cfg.NotifyURL != "" && s.isOwner(ctx, u.ID),
 		"google_configured":    s.cfg.GoogleClientID != "" && s.cfg.GoogleClientSecret != "",
 		"microsoft_configured": s.msConfigured(),
+		"meeting_enabled":      meetBase != "",
+		"meeting_base_url":     meetBase,
 		"core":                 s.coreStatus(),
 	}
 }

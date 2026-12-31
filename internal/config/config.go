@@ -68,6 +68,10 @@ type Config struct {
 	MicrosoftClientID     string
 	MicrosoftClientSecret string
 
+	// Optional standalone meeting server base URL (when not using Core's
+	// "meetings" catalog service).
+	MeetingBaseURL string
+
 	DemoData bool
 }
 
@@ -148,6 +152,7 @@ func Load() (*Config, error) {
 		GoogleClientSecret:    env("GOOGLE_CLIENT_SECRET", ""),
 		MicrosoftClientID:     env("MICROSOFT_CLIENT_ID", ""),
 		MicrosoftClientSecret: env("MICROSOFT_CLIENT_SECRET", ""),
+		MeetingBaseURL:        strings.TrimRight(env("MEETING_BASE_URL", ""), "/"),
 
 		DemoData: envBool("DEMO_DATA", false),
 	}

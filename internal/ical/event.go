@@ -71,7 +71,7 @@ var managed = map[string]bool{
 	"SUMMARY": true, "DESCRIPTION": true, "LOCATION": true, "URL": true, "STATUS": true, "TRANSP": true,
 	"CLASS": true, "COLOR": true, "CATEGORIES": true, "DTSTART": true, "DTEND": true, "DURATION": true,
 	"RRULE": true, "EXDATE": true, "RDATE": true, "ORGANIZER": true, "ATTENDEE": true,
-	"LAST-MODIFIED": true, "DTSTAMP": true, "SEQUENCE": true, "X-POCKET-CONFERENCE": true,
+	"LAST-MODIFIED": true, "DTSTAMP": true, "SEQUENCE": true, "CONFERENCE": true, "X-POCKET-CONFERENCE": true,
 }
 
 // ReadEvent maps a VEVENT onto Event. loc is the zone floating times are read in.
@@ -387,7 +387,40 @@ func ApplyEvent(c *Component, in EventInput) {
 		setOrRemoveRaw(c, "URL", *in.URL)
 	}
 	if in.Conference != nil {
-		setOrRemoveRaw(c, "X-POCKET-CONFERENCE", *in.Conference)
+		prevConf := c.Value("X-POCKET-CONFERENCE")
+		if prevConf == "" {
+			prevConf = c.Value("CONFERENCE")
+		}
+		conf := strings.TrimSpace(*in.Conference)
+		c.Remove("CONFERENCE")
+		if conf == "" {
+			c.Remove("X-POCKET-CONFERENCE")
+			if prevConf != "" && c.Value("URL") == prevConf && in.URL == nil {
+				c.Remove("URL")
+			}
+			if prevConf != "" && c.Text("LOCATION") == prevConf && in.Location == nil {
+				c.Remove("LOCATION")
+			}
+		} else {
+			c.Set(Property{
+				Name: "CONFERENCE",
+				Params: []Param{
+					{Name: "VALUE", Values: []string{"URI"}},
+					{Name: "FEATURE", Values: []string{"VIDEO"}},
+					{Name: "LABEL", Values: []string{"Video meeting"}},
+				},
+				Value: conf,
+			})
+			c.SetRaw("X-POCKET-CONFERENCE", conf)
+			// Mirror into URL and LOCATION when they aren't set to something else so
+			// CalDAV clients on iOS, Android, macOS and Thunderbird show a tappable link.
+			if c.Value("URL") == "" || (prevConf != "" && c.Value("URL") == prevConf) {
+				c.SetRaw("URL", conf)
+			}
+			if c.Text("LOCATION") == "" || (prevConf != "" && c.Text("LOCATION") == prevConf) {
+				c.SetText("LOCATION", conf)
+			}
+		}
 	}
 	if in.Status != nil {
 		switch *in.Status {

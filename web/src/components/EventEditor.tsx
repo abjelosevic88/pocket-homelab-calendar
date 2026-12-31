@@ -1,6 +1,7 @@
 // The full event editor: a dialog on desktop, a full-screen sheet on phones.
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { api, V1 } from '../lib/api'
 import { useApp } from '../lib/app-context'
 import { defaultCalendar } from '../lib/model'
 import { type Wall, DAY, MIN, addDays, dayKey, instantToWall, parseWall, wallToInstant, zoneLabel } from '../lib/dates'
@@ -48,8 +49,9 @@ interface Form {
 const mins = (w: Wall) => Math.round((w - Math.floor(w / DAY) * DAY) / MIN)
 
 export function EventEditor({ draft, onClose, onSave }: { draft: EditorDraft; onClose: () => void; onSave: (body: EventBody, scope: Scope | null, ev?: Occurrence) => Promise<boolean> }) {
-  const { settings, calendars, tz, user, people } = useApp()
+  const { sr, settings, calendars, tz, user, people } = useApp()
   const { toast } = useToast()
+  const [makingMeet, setMakingMeet] = useState(false)
   const mobile = useIsMobile()
   const navigate = useNavigate()
   const ev = draft.ev
@@ -217,7 +219,15 @@ export function EventEditor({ draft, onClose, onSave }: { draft: EditorDraft; on
           <span className="ed-ico"><Icon name="video" size={17} /></span>
           <div className="ed-main row">
             <input value={f.conference} onChange={e => set({ conference: e.target.value })} placeholder="Video call link" aria-label="Video call link" />
-            {!f.conference && <button type="button" className="btn sm" onClick={() => set({ conference: `https://meet.jit.si/pocket-${Math.random().toString(36).slice(2, 10)}` })}>Add Jitsi</button>}
+            {!f.conference && sr?.meeting_enabled && (
+              <button type="button" className="btn sm" disabled={makingMeet} onClick={async () => {
+                setMakingMeet(true)
+                try {
+                  const r = await api.post<{ url: string }>(`${V1}/meetings/new`, { title: f.title })
+                  set({ conference: r.url })
+                } catch (e) { toast((e as Error).message, 'err') } finally { setMakingMeet(false) }
+              }}>{makingMeet ? 'Creating…' : 'Add video meeting'}</button>
+            )}
           </div>
         </div>
 

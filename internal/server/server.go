@@ -59,12 +59,15 @@ type Server struct {
 	overlayCache map[string]overlayCacheEntry
 
 	contacts contactsCache // Pocket Contacts: how each person reaches it, guest lookups
+
+	imipMu   sync.Mutex
+	imipPoke chan struct{} // wakes the durable iMIP action worker
 }
 
 // New creates a server.
 func New(cfg *config.Config, st *store.Store, log *slog.Logger, webFS fs.FS) *Server {
 	ua := "PocketCalendar/" + Version + " (+https://github.com/abjelosevic88/pocket-homelab-calendar)"
-	s := &Server{cfg: cfg, store: st, log: log, webFS: webFS, started: time.Now(), syncing: map[int64]bool{}, syncNow: make(chan int64, 64), overlayCache: map[string]overlayCacheEntry{}}
+	s := &Server{cfg: cfg, store: st, log: log, webFS: webFS, started: time.Now(), syncing: map[int64]bool{}, syncNow: make(chan int64, 64), overlayCache: map[string]overlayCacheEntry{}, imipPoke: make(chan struct{}, 1)}
 	s.http = &http.Client{Timeout: 60 * time.Second}
 	s.core = core.New(cfg.CoreURL, core.Options{DB: st.DB, TokenFile: cfg.DataDir + "/core.token", UserAgent: ua, ServiceCache: time.Minute, ServiceStale: 15 * time.Minute})
 	s.oidc = &oidcProvider{issuerURL: cfg.OIDCIssuer}
@@ -119,6 +122,7 @@ func (s *Server) Bootstrap(ctx context.Context) error {
 	go s.housekeeping(ctx)
 	go s.reminderLoop(ctx)
 	go s.syncLoop(ctx)
+	go s.imipActionLoop(ctx)
 	if s.core.Configured() {
 		go s.coreLoop(ctx)
 	}
@@ -218,6 +222,10 @@ func (s *Server) Router() http.Handler {
 			r.Get("/events", s.handleListEvents)
 			r.Post("/events", s.handleCreateEvent)
 			r.Post("/events/quick", s.handleQuickAdd)
+			r.Post("/events/imip", s.handleIMIP)
+			r.Post("/meetings/new", s.handleNewMeeting)
+			r.Get("/integrations", s.handleIntegrations)
+			r.Put("/integrations/{id}", s.handleSaveIntegration)
 			r.Get("/events/{id}", s.handleGetEvent)
 			r.Put("/events/{id}", s.handleUpdateEvent)
 			r.Delete("/events/{id}", s.handleDeleteEvent)
@@ -403,7 +411,10 @@ func (s *Server) manifest() core.Manifest {
 		URL: s.cfg.CoreAppURL, PublicURL: s.cfg.BaseURL, HealthPath: "/healthz", EnvPrefix: "CALENDAR",
 		Publishes: []string{"calendar.created", "calendar.updated", "calendar.deleted", "calendar.invited", "calendar.rsvp", "calendar.reminder"},
 		Offers:    linkOffers,
-		Uses:      overlayUses(),
+		Uses: append(overlayUses(), core.Use{
+			App: "mail", Scopes: []string{"mail:send"},
+			Reason: "Send .ics calendar invitations, updates and cancellations to external guests from your own mail account",
+		}),
 		Services:  serviceUses,
 		Portable:  portable,
 		// what Search, Day and Hub may ask (the pocket:* offers come with it)
@@ -461,7 +472,11 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 // ---------- health / metrics ----------
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"core_outbox": s.coreOutboxHealth(r.Context()), "status": "ok", "version": Version, "uptime": time.Since(s.started).Round(time.Second).String()})
+	pending, retrying := s.imipActionHealth(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"core_outbox": s.coreOutboxHealth(r.Context()), "actions_pending": pending, "actions_retrying": retrying,
+		"status": "ok", "version": Version, "uptime": time.Since(s.started).Round(time.Second).String(),
+	})
 }
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {

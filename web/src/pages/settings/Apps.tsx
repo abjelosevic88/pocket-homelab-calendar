@@ -7,11 +7,27 @@ import { ColorPalette } from '../../components/pickers'
 import { CoreHint, errMsg, Field, Loading, Segmented, useToast } from '../../components/ui'
 import { StatusDot } from './common'
 
-const ICON: Record<string, string> = { tasks: 'check-circle', travel: 'plane', garage: 'wrench', invoicing: 'receipt', habits: 'habit', review: 'review', projects: 'flag', birthdays: 'cake', health: 'heart', holidays: 'star' }
+const ICON: Record<string, string> = { tasks: 'check-circle', travel: 'plane', garage: 'wrench', invoicing: 'receipt', habits: 'habit', review: 'review', projects: 'flag', birthdays: 'cake', health: 'heart', holidays: 'star', meetings: 'video', mail: 'mail' }
+
+interface Integration {
+  id: string
+  name: string
+  app: string
+  description: string
+  mode: 'core' | 'direct' | 'off'
+  status: 'ok' | 'error' | 'off'
+  detail: string
+  url: string
+  resolved_url?: string
+  has_token?: boolean
+  needs_token: boolean
+}
 
 export function AppsTab() {
-  const { sr, sources, reloadSources } = useApp()
-  useEffect(() => { reloadSources() }, [reloadSources])
+  const { sr, sources, reloadSources, refresh } = useApp()
+  const [integrations, setIntegrations] = useState<Integration[]>([])
+  const loadIntegrations = () => api.get<Integration[]>(`${V1}/integrations`).then(setIntegrations).catch(() => {})
+  useEffect(() => { reloadSources(); loadIntegrations() }, [reloadSources])
   const core = sr?.core
   const coreOn = !!(core?.configured && core.registered)
   return (
@@ -29,12 +45,73 @@ export function AppsTab() {
           {sr && !coreOn && <CoreHint />}
         </div>
       </div>
+      {integrations.length > 0 && (
+        <div className="set-apps">
+          {integrations.map(it => <IntegrationCard key={it.id} it={it} coreOn={coreOn} onChanged={async () => { await loadIntegrations(); await refresh() }} />)}
+        </div>
+      )}
       {!sources.length ? <Loading /> : (
         <div className="set-apps">
           {sources.map(s => <SourceCard key={s.id} src={s} coreOn={coreOn} onChanged={reloadSources} />)}
         </div>
       )}
     </div>
+  )
+}
+
+function IntegrationCard({ it, coreOn, onChanged }: { it: Integration; coreOn: boolean; onChanged: () => Promise<void> }) {
+  const { toast } = useToast()
+  const [url, setUrl] = useState(it.url || '')
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setUrl(it.url || '') }, [it.url])
+
+  const put = async (body: Partial<{ mode: string; url: string; token: string }>, ok?: string) => {
+    setBusy(true)
+    try {
+      await api.put(`${V1}/integrations/${it.id}`, body)
+      if (ok) toast(ok)
+      setToken('')
+    } catch (e) { toast(errMsg(e), 'err') }
+    finally { setBusy(false); await onChanged() }
+  }
+  const mode = !coreOn && it.mode === 'core' ? 'off' : it.mode
+  const status: 'ok' | 'error' | 'off' = mode === 'off' ? 'off' : it.status
+  const modes = [{ value: 'core' as const, label: 'Pocket Core', disabled: !coreOn }, { value: 'direct' as const, label: 'Direct' }, { value: 'off' as const, label: 'Off' }]
+
+  return (
+    <section className={`set-app ${mode === 'off' ? 'off' : ''}`}>
+      <div className="set-app-head">
+        <span className="set-app-ico" style={{ background: it.id === 'meetings' ? '#0ea5e9' : '#6366f1' }}><Icon name={ICON[it.id] || 'layers'} size={16} /></span>
+        <div className="grow">
+          <div className="set-app-name">{it.name} <span className="muted small">· {it.app}</span></div>
+          <div className="muted small">{it.description}{it.resolved_url && status === 'ok' ? ` (${it.resolved_url})` : ''}</div>
+        </div>
+        <span className="set-app-status" title={it.detail || status}>
+          <StatusDot status={status} title={status === 'error' ? it.detail : status === 'ok' ? 'Working' : 'Off'} />
+          <span className="small">{status === 'ok' ? 'Working' : status === 'off' ? 'Off' : 'Problem'}</span>
+        </span>
+      </div>
+      {status === 'error' && it.detail && <div className="callout danger small"><Icon name="alert" size={14} /><span>{it.detail}</span></div>}
+      <div className="set-app-controls">
+        <Segmented size="sm" label={`${it.name} source`} value={mode} onChange={m => put({ mode: m })} options={modes} />
+      </div>
+      {it.mode === 'direct' && (
+        <div className="set-app-direct">
+          <div className={it.needs_token ? 'two-col' : ''}>
+            <Field label={it.id === 'meetings' ? 'Meeting server URL' : `${it.app} address`}>
+              <input value={url} onChange={e => setUrl(e.target.value)} placeholder={it.id === 'meetings' ? 'https://meeting.example.com' : 'https://mail.example.com'} inputMode="url" spellCheck={false} />
+            </Field>
+            {it.needs_token && (
+              <Field label="Token" help={`An API token created in ${it.app}.`}>
+                <input type="password" value={token} onChange={e => setToken(e.target.value)} placeholder={it.has_token ? '•••• saved — type to replace' : 'Paste a token'} autoComplete="new-password" />
+              </Field>
+            )}
+          </div>
+          <div className="row"><button className="btn primary sm" disabled={busy || !url.trim()} onClick={() => put({ mode: 'direct', url: url.trim(), ...(token ? { token } : {}) }, 'Saved')}>Save connection</button></div>
+        </div>
+      )}
+    </section>
   )
 }
 
